@@ -44,7 +44,7 @@ then CPU and memory a minute after launch with the window open.
   language) and runs commands.
 - **Window**: ⌘S hides the sidebar and the window buttons with it, and it peeks in from the left
   edge; the sidebar resizes by its edge; the page sits in a frame on the theme (⌥⌘F). Liquid Glass
-  on macOS 26, with glass or solid cards.
+  on macOS 26, or solid: one setting for buttons and panels, one for cards.
 - **Archive** work items: off the board and out of search, history kept, back in a click.
 - **Your data**: one SQLite file, export everything or one project as JSON (⇧⌘E, ⌥⌘E), import
   merged or replacing (⇧⌘I), and a daily JSON backup.

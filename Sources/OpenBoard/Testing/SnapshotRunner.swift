@@ -22,7 +22,7 @@ enum SnapshotRunner {
         }
         window.setContentSize(NSSize(width: 1500, height: 900))
         // Liquid Glass doesn't show in a cached window image, so the shots use solid cards.
-        model.defaults.set(CardStyle.solid.rawValue, forKey: SettingKey.cardStyle)
+        model.defaults.set(SurfaceStyle.solid.rawValue, forKey: SettingKey.cardStyle)
         window.makeKeyAndOrderFront(nil)
 
         try? await Task.sleep(for: .milliseconds(300))
@@ -46,13 +46,7 @@ enum SnapshotRunner {
         for page in pages {
             for (mode, appearance) in modes {
                 NSApp.appearance = NSAppearance(named: appearance)
-                model.defaults.set(page.layout.rawValue, forKey: SettingKey.workLayout)
-                model.destination = page.destination
-                model.projectTab = page.tab
-                model.priorityFilter = page.priorities
-                model.isSearching = page.searches
-                model.selectedTaskID = page.selectsTask ? firstInProgressTask(in: model)?.id : nil
-                model.dragging = page.dragsTask ? sampleDrag(in: model) : nil
+                show(page, in: model)
                 try? await Task.sleep(for: .milliseconds(800))
                 capture(window, to: output.appending(path: "\(page.name)-\(mode).png"))
             }
@@ -62,6 +56,7 @@ enum SnapshotRunner {
         model.clearFilters()
         model.isSearching = false
         model.dragging = nil
+        await checkSolidInterface(model: model, window: window, output: output)
         await captureSwipe(model: model, window: window, output: output)
         await checkNewProject(model: model, window: window, output: output)
         await checkSearch(model: model, window: window, output: output)
@@ -109,6 +104,73 @@ enum SnapshotRunner {
         }
         log("SNAPSHOT done \(output.path)")
         exit(0)
+    }
+
+    /// Settings > Appearance > Buttons and panels: the pages drawn Solid, which must leave no Liquid Glass
+    /// in the window. Logs an `INTERFACE` line per page with the glass layers it holds as Liquid Glass
+    /// and as Solid (0, glass cards aside: they have their own setting), and saves
+    /// `solid-<page>-light/dark.png`.
+    private static func checkSolidInterface(model: AppModel, window: NSWindow, output: URL) async {
+        guard let project = model.projects.first else { return }
+        // Left as found, so a run started with `APP_SET=interfaceStyle=solid` takes its other shots solid.
+        let interfaceBefore = model.defaults.string(forKey: SettingKey.interfaceStyle)
+        let cardsBefore = model.defaults.string(forKey: SettingKey.cardStyle)
+        let destination = Destination.project(project.id)
+        let pages = [
+            SnapshotPage(name: "home", destination: .home),
+            SnapshotPage(name: "overview", destination: destination, tab: .overview),
+            SnapshotPage(name: "kanban-inspector", destination: destination, selectsTask: true),
+            SnapshotPage(name: "list", destination: destination, layout: .list),
+            SnapshotPage(name: "labels", destination: destination, tab: .labels),
+            SnapshotPage(name: "modules", destination: destination, tab: .modules),
+            SnapshotPage(name: "search", destination: destination, searches: true),
+        ]
+        NSApp.appearance = NSAppearance(named: .aqua)
+        for page in pages {
+            show(page, in: model)
+            try? await Task.sleep(for: .milliseconds(800))
+            var counts: [String] = []
+            for style in [SurfaceStyle.glass, .solid] {
+                model.defaults.set(style.rawValue, forKey: SettingKey.interfaceStyle)
+                try? await Task.sleep(for: .milliseconds(600))
+                counts.append("\(glassLayers(in: window)) as \(style.title)")
+            }
+            log("INTERFACE \(page.name): glass layers \(counts.joined(separator: ", "))")
+            for (mode, appearance) in modes {
+                NSApp.appearance = NSAppearance(named: appearance)
+                try? await Task.sleep(for: .milliseconds(500))
+                capture(window, to: output.appending(path: "solid-\(page.name)-\(mode).png"))
+            }
+            NSApp.appearance = NSAppearance(named: .aqua)
+        }
+        // Board cards keep their own setting: glass cards on a solid interface hold the glass layers
+        // they add to a glass one, and nothing else is glass.
+        show(SnapshotPage(name: "kanban", destination: destination), in: model)
+        try? await Task.sleep(for: .milliseconds(800))
+        func layers(cards: SurfaceStyle, interface: SurfaceStyle) async -> Int {
+            model.defaults.set(cards.rawValue, forKey: SettingKey.cardStyle)
+            model.defaults.set(interface.rawValue, forKey: SettingKey.interfaceStyle)
+            try? await Task.sleep(for: .milliseconds(600))
+            return glassLayers(in: window)
+        }
+        let allGlass = await layers(cards: .glass, interface: .glass)
+        let glassInterface = await layers(cards: .solid, interface: .glass)
+        let glassCards = await layers(cards: .glass, interface: .solid)
+        log("INTERFACE glass cards on a solid interface: glass layers \(glassCards), glass cards add \(allGlass - glassInterface)")
+        capture(window, to: output.appending(path: "solid-glass-cards-light.png"))
+        model.defaults.set(cardsBefore, forKey: SettingKey.cardStyle)
+        model.defaults.set(interfaceBefore, forKey: SettingKey.interfaceStyle)
+        try? await Task.sleep(for: .milliseconds(400))
+    }
+
+    /// How many of the window's layers draw Liquid Glass. Glass is made of signed distance field layers
+    /// (`SDFLayer`, `CASDFLayer`, ...), which nothing else in the window uses.
+    private static func glassLayers(in window: NSWindow) -> Int {
+        func count(_ layer: CALayer) -> Int {
+            let name = String(describing: type(of: layer))
+            return (name.contains("SDF") || name.contains("Glass") ? 1 : 0) + (layer.sublayers ?? []).reduce(0) { $0 + count($1) }
+        }
+        return (window.contentView?.superview?.layer).map(count) ?? 0
     }
 
     /// ⌘P opens the list of all projects; typing filters it and Return slides to the match. Logs
@@ -463,13 +525,13 @@ enum SnapshotRunner {
         var emoji = first
         emoji.icon = "🚀"
         model.updateProject(emoji)
-        model.defaults.set(CardStyle.glass.rawValue, forKey: SettingKey.cardStyle)
+        model.defaults.set(SurfaceStyle.glass.rawValue, forKey: SettingKey.cardStyle)
         for (mode, appearance) in modes {
             NSApp.appearance = NSAppearance(named: appearance)
             try? await Task.sleep(for: .milliseconds(600))
             capture(window, to: output.appending(path: "glass-cards-\(mode).png"))
         }
-        model.defaults.set(CardStyle.solid.rawValue, forKey: SettingKey.cardStyle)
+        model.defaults.set(SurfaceStyle.solid.rawValue, forKey: SettingKey.cardStyle)
         model.updateProject(first)
         NSApp.appearance = NSAppearance(named: .aqua)
         model.isSidebarVisible = false
@@ -717,6 +779,16 @@ enum SnapshotRunner {
         var dragsTask = false
         var searches = false
         var priorities: Set<Priority> = []
+    }
+
+    private static func show(_ page: SnapshotPage, in model: AppModel) {
+        model.defaults.set(page.layout.rawValue, forKey: SettingKey.workLayout)
+        model.destination = page.destination
+        model.projectTab = page.tab
+        model.priorityFilter = page.priorities
+        model.isSearching = page.searches
+        model.selectedTaskID = page.selectsTask ? firstInProgressTask(in: model)?.id : nil
+        model.dragging = page.dragsTask ? sampleDrag(in: model) : nil
     }
 
     private static func captureSheets(
