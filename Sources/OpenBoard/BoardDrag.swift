@@ -18,24 +18,48 @@ final class BoardGeometry {
     var viewports: [String: CGRect] = [:]
     var lanes: [String: CGRect] = [:]
     private(set) var cards: [String: CGRect] = [:]
-    private var cardMeasurements: [String: [UUID: (generation: Int, frame: CGRect)]] = [:]
+    private var cardMeasurements: [String: [UUID: (generation: Int, frame: CGRect, laneID: String?)]] = [:]
+    private var contentOrigins: [String: CGPoint] = [:]
     private var nextGeneration = 0
 
-    func measureCard(_ id: String, owner: UUID, frame: CGRect) {
+    func measureCard(_ id: String, owner: UUID, frame: CGRect, laneID: String? = nil) {
         #if TEST_TOOLS
         let measurementStart = DragProfile.startTiming()
         defer { DragProfile.finishTiming("card_geometry", since: measurementStart) }
         #endif
         let generation = cardMeasurements[id]?[owner]?.generation ?? nextGeneration
         if cardMeasurements[id]?[owner] == nil { nextGeneration += 1 }
-        cardMeasurements[id, default: [:]][owner] = (generation, frame)
-        cards[id] = cardMeasurements[id]?.values.max { $0.generation < $1.generation }?.frame
+        cardMeasurements[id, default: [:]][owner] = (generation, frame, laneID)
+        resolveCard(id)
     }
 
     func removeCard(_ id: String, owner: UUID) {
         cardMeasurements[id]?[owner] = nil
-        cards[id] = cardMeasurements[id]?.values.max { $0.generation < $1.generation }?.frame
+        resolveCard(id)
         if cardMeasurements[id]?.isEmpty == true { cardMeasurements[id] = nil }
+    }
+
+    /// Cards report layout within stationary lane content. Scrolling changes this one translation,
+    /// without asking every card's geometry observer to resolve its board-space frame again.
+    func measureContentOrigin(_ origin: CGPoint, laneID: String) {
+        guard contentOrigins[laneID] != origin else { return }
+        contentOrigins[laneID] = origin
+        for (id, measurements) in cardMeasurements where measurements.values.contains(where: { $0.laneID == laneID }) {
+            resolveCard(id)
+        }
+    }
+
+    func removeContentOrigin(laneID: String) {
+        contentOrigins[laneID] = nil
+    }
+
+    private func resolveCard(_ id: String) {
+        guard let measurement = cardMeasurements[id]?.values.max(by: { $0.generation < $1.generation }) else {
+            cards[id] = nil
+            return
+        }
+        let origin = measurement.laneID.flatMap { contentOrigins[$0] } ?? .zero
+        cards[id] = measurement.frame.offsetBy(dx: origin.x, dy: origin.y)
     }
 
     var placeholders: [String: BoardPlaceholder] = [:]
