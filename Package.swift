@@ -6,6 +6,12 @@ let packageRoot = URL(fileURLWithPath: #filePath).deletingLastPathComponent().pa
 let rustCoreLibrary = "\(packageRoot)/core/target/release/libopenboard_core.a"
 // Release builds optimize for size; build.sh retries with -O if a compiler crashes on that.
 let releaseOptimization = ProcessInfo.processInfo.environment["OPENBOARD_SWIFT_OPTIMIZE"] ?? "-Osize"
+// Swift 6.2.4 emits incomplete DWARF 5 name indexes (including KeyPath entries),
+// which fail dsymutil's input verification. DWARF 4 keeps full, valid debug info.
+// See tools/debug-symbols.md for the reproduction and removal check.
+let debugInfoSettings: [SwiftSetting] = [
+    .unsafeFlags(["-dwarf-version=4"], .when(platforms: [.macOS])),
+]
 
 let package = Package(
     name: "OpenBoard",
@@ -24,17 +30,21 @@ let package = Package(
         .target(
             name: "OpenBoardCore",
             dependencies: ["OpenBoardCoreFFI"],
-            swiftSettings: [.swiftLanguageMode(.v5)]
+            swiftSettings: debugInfoSettings + [.swiftLanguageMode(.v5)]
         ),
         .executableTarget(
             name: "OpenBoard",
             dependencies: ["OpenBoardCore"],
-            swiftSettings: [
+            swiftSettings: debugInfoSettings + [
                 .defaultIsolation(MainActor.self),
                 // Smaller code; SwiftUI does the heavy drawing, so the app's own code isn't hot.
                 .unsafeFlags([releaseOptimization], .when(configuration: .release)),
             ]
         ),
-        .testTarget(name: "OpenBoardTests", dependencies: ["OpenBoard"]),
+        .testTarget(
+            name: "OpenBoardTests",
+            dependencies: ["OpenBoard"],
+            swiftSettings: debugInfoSettings
+        ),
     ]
 )
