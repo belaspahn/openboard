@@ -47,7 +47,7 @@ final class DragProfile: NSObject {
     private func phase(_ name: String, screen: NSScreen, action: ((Double) -> Void)? = nil) async -> [String: Any] {
         intervals = []; intervals.reserveCapacity(1000)
         previous = nil
-        NativeScrollExperiment.calls = 0
+        BoardLaneScroll.calls = 0
         Self.timings = [:]; occludedCallbacks = 0; inactiveCallbacks = 0
         self.action = action
         Self.taskBodies = 0; Self.cardBodies = 0; Self.laneBodies = 0; Self.chipMeasurements = 0; Self.flowLayouts = 0
@@ -84,7 +84,9 @@ final class DragProfile: NSObject {
             "task_bodies": Self.taskBodies, "card_bodies": Self.cardBodies, "lane_bodies": Self.laneBodies,
             "chip_measurements": Self.chipMeasurements, "flow_layouts": Self.flowLayouts,
             "intervals_ms": intervals, "timings": timings,
-            "native_scroll_calls": NativeScrollExperiment.calls, "native_scroll_requested": NativeScrollExperiment.enabled,
+            "native_scroll_calls": BoardLaneScroll.calls, "native_scroll_requested": BoardLaneScroll.enabled,
+            "card_compositing": CardRasterExperiment.enabled,
+            "glass_content_compositing": CardRasterExperiment.glassEnabled,
             "occluded_callbacks": occludedCallbacks, "inactive_callbacks": inactiveCallbacks]
         print("PROFILE \(name): p95 \(percentile(0.95)) ms; cards \(Self.cardBodies); chip measurements \(Self.chipMeasurements)")
         fflush(stdout)
@@ -101,7 +103,8 @@ final class DragProfile: NSObject {
         NSApp.activate(); window.makeKeyAndOrderFront(nil)
         model.destination = .project(project.id); model.projectTab = .workItems
         model.defaults.set(WorkLayout.kanban.rawValue, forKey: SettingKey.workLayout)
-        model.defaults.set(CardStyle.solid.rawValue, forKey: SettingKey.cardStyle)
+        let cardStyle = CardStyle(rawValue: ProcessInfo.processInfo.environment["APP_DRAG_PROFILE_CARD_STYLE"] ?? "solid") ?? .solid
+        model.defaults.set(cardStyle.rawValue, forKey: SettingKey.cardStyle)
         model.clearFilters()
         guard let lane = model.lanes.first(where: { $0.status == .todo }) else { exit(2) }
         do {
@@ -152,7 +155,7 @@ final class DragProfile: NSObject {
         guard model.dragging == nil else { print("PROFILE drag did not finish"); exit(2) }
         results.append(await profiler.phase("settled", screen: screen))
         let report: [String: Any] = ["measurement": "main-run-loop display callback intervals, not presentation times", "display_hz": screen.maximumFramesPerSecond,
-            "os": ProcessInfo.processInfo.operatingSystemVersionString, "window_points": [1500, 900], "results": results]
+            "os": ProcessInfo.processInfo.operatingSystemVersionString, "window_points": [1500, 900], "card_style": cardStyle.rawValue, "results": results]
         do { try JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys]).write(to: URL(fileURLWithPath: output)) }
         catch { print(error); exit(2) }
         NSApp.terminate(nil)
