@@ -58,7 +58,7 @@ struct TaskCard: View {
     @AppStorage(SettingKey.showDueDate) private var showsDueDate = true
     @AppStorage(SettingKey.showLabels) private var showsLabels = true
     @AppStorage(SettingKey.showModule) private var showsModule = true
-    @AppStorage(SettingKey.cardStyle) private var style: CardStyle = .glass
+    @AppStorage(SettingKey.cardStyle) private var style: SurfaceStyle = .glass
     @ViewState private var isHovered = false
 
     private var isDone: Bool {
@@ -233,7 +233,7 @@ struct NewTaskField: View {
 
 /// A board card's background: solid with a hairline, or Liquid Glass (Settings > Board > Cards).
 private struct CardSurface: ViewModifier {
-    let style: CardStyle
+    let style: SurfaceStyle
     let isSelected: Bool
     let isHovered: Bool
 
@@ -255,7 +255,7 @@ private struct CardSurface: ViewModifier {
                 )
         case .glass:
             content
-                .liquidGlass(in: shape, interactive: true)
+                .liquidGlass(in: shape, interactive: true, style: .glass)
                 .overlay {
                     if isSelected { shape.strokeBorder(.tint, lineWidth: 1.5) }
                 }
