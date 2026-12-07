@@ -355,13 +355,7 @@ struct LiftedCard: View {
 
     var body: some View {
         if let task = pointer.task {
-            TaskCard(
-                task: task,
-                identifier: model.identifier(of: task),
-                labels: model.labels(of: task),
-                module: model.module(of: task),
-                isSelected: false
-            )
+            LiftedCardContent(model: model, task: task)
             .frame(width: pointer.size.width)
             .shadow(color: .black.opacity(pointer.isLifted ? 0.2 : 0), radius: pointer.isLifted ? 16 : 0,
                     y: pointer.isLifted ? 10 : 0)
@@ -371,5 +365,16 @@ struct LiftedCard: View {
             .allowsHitTesting(false)
             .transition(.identity)
         }
+    }
+}
+
+/// Pointer motion transforms this content without rebuilding its chips and title.
+private struct LiftedCardContent: View {
+    let model: AppModel
+    let task: TaskItem
+
+    var body: some View {
+        TaskCard(task: task, identifier: model.identifier(of: task),
+                 labels: model.labels(of: task), module: model.module(of: task), isSelected: false)
     }
 }

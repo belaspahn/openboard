@@ -27,7 +27,8 @@ struct BoardView: View {
         ScrollView(.horizontal) {
             HStack(alignment: .top, spacing: Board.laneSpacing) {
                 ForEach(columns, id: \.id) { lane in
-                    LaneColumn(model: model, lane: lane, drag: drag)
+                    LaneColumn(model: model, lane: lane, drag: drag, dragging: dragState(for: lane))
+                        .equatable()
                 }
                 AddLaneColumn(model: model)
             }
@@ -58,6 +59,13 @@ struct BoardView: View {
         .onExitCommand { model.selectedTaskID = nil }
     }
 
+    /// A target change in another lane does not change this lane's rendered drag state.
+    private func dragState(for lane: Lane) -> DraggedTask? {
+        guard var state = model.dragging else { return nil }
+        if state.target?.laneID != lane.id { state.target = nil }
+        return state
+    }
+
     private func scrollHorizontally(by step: CGFloat) -> Bool {
         guard let scrollGeometry = scrollMetrics.geometry else { return false }
         let limit = max(scrollGeometry.contentSize.width - scrollGeometry.containerSize.width, 0)
@@ -68,22 +76,25 @@ struct BoardView: View {
     }
 }
 
-private struct LaneColumn: View {
+private struct LaneColumn: View, @MainActor Equatable {
     let model: AppModel
     let lane: Lane
     let drag: BoardDrag
+    let dragging: DraggedTask?
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.model === rhs.model && lhs.drag === rhs.drag && lhs.lane == rhs.lane
+            && lhs.dragging == rhs.dragging
+    }
     @AppStorage(SettingKey.doneWindow) private var doneWindow: DoneWindow = .month
     @AppStorage(SettingKey.newTaskPosition) private var newTaskPosition: NewTaskPosition = .bottom
     @AppStorage(SettingKey.density) private var density: CardDensity = .comfortable
-    @ViewState private var viewportHeight: CGFloat = 0
-    @ViewState private var scrollPosition = ScrollPosition(edge: .top)
-    @ViewState private var scrollMetrics = BoardScrollMetrics()
     @Namespace private var placeholderSpace
     @Environment(\.laneWidth) private var laneWidth
 
     /// Where the dragged card would land, counted among the lane's other cards. `nil` when no drag is over this lane.
     private var dropSlot: Int? {
-        guard let target = model.dragging?.target, target.laneID == lane.id else { return nil }
+        guard let target = dragging?.target, target.laneID == lane.id else { return nil }
         return target.slot
     }
 
@@ -108,23 +119,8 @@ private struct LaneColumn: View {
                 .padding(.top, 12)
                 .padding(.bottom, 8)
 
-            ScrollView(.vertical) {
-                content(tasks: tasks, hiddenDoneCount: hiddenDoneCount)
-                    .padding(.horizontal, 8)
-                    .padding(.bottom, 4)
-                    .frame(minHeight: viewportHeight, alignment: .top)
-            }
-            .scrollIndicators(.never)
-            .scrollPosition($scrollPosition)
-            .onScrollGeometryChange(for: ScrollGeometry.self, of: { $0 }) { _, geometry in
-                scrollMetrics.geometry = geometry
-                drag.scrolled(model: model)
-            }
-            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Board.space)) } action: {
-                viewportHeight = $0.height
-                drag.geometry.viewports[lane.id] = $0
-            }
-            .onAppear { drag.scrollLaneBy[lane.id] = scrollVertically(by:) }
+            LaneScrollView(model: model, laneID: lane.id, drag: drag,
+                           content: content(tasks: tasks, hiddenDoneCount: hiddenDoneCount))
         }
         .frame(width: laneWidth)
         .frame(maxHeight: .infinity, alignment: .top)
@@ -139,7 +135,6 @@ private struct LaneColumn: View {
             drag.geometry.orders[lane.id, default: BoardDropLayout()].update(tasks.map(\.id))
         }
         .onDisappear {
-            drag.scrollLaneBy[lane.id] = nil
             drag.geometry.orders[lane.id] = nil
             drag.geometry.viewports[lane.id] = nil
             drag.geometry.placeholders[lane.id] = nil
@@ -151,7 +146,7 @@ private struct LaneColumn: View {
     /// collapses to nothing leaves no gap. Stack spacing would keep one, and the cards under it would
     /// jump by that gap when the card lands.
     private func content(tasks: [TaskItem], hiddenDoneCount: Int) -> some View {
-        let draggedIndex = tasks.firstIndex { $0.id == model.dragging?.taskID }
+        let draggedIndex = tasks.firstIndex { $0.id == dragging?.taskID }
         let otherCount = tasks.count - (draggedIndex == nil ? 0 : 1)
         return LazyVStack(spacing: 0) {
             if isAdding && newTaskPosition == .top {
@@ -163,8 +158,11 @@ private struct LaneColumn: View {
                     if let dropSlot, index != draggedIndex, slot == dropSlot {
                         spaced(placeholder(slot: dropSlot))
                     }
-                    let isCollapsed = dropSlot != nil && model.dragging?.taskID == task.id
-                    BoardCard(model: model, task: task, drag: drag, isCollapsed: isCollapsed)
+                    let isCollapsed = dropSlot != nil && dragging?.taskID == task.id
+                    BoardCard(model: model, task: task, drag: drag, isCollapsed: isCollapsed,
+                              isDragged: dragging?.taskID == task.id,
+                              isLanding: dragging?.isLanding == true)
+                        .equatable()
                         .padding(.bottom, isCollapsed ? 0 : density.spacing)
                 }
             }
@@ -220,17 +218,8 @@ private struct LaneColumn: View {
         .foregroundStyle(.secondary)
     }
 
-    private func scrollVertically(by step: CGFloat) -> Bool {
-        guard let geometry = scrollMetrics.geometry else { return false }
-        let limit = max(geometry.contentSize.height - geometry.containerSize.height, 0)
-        let y = min(max(geometry.contentOffset.y + step, 0), limit)
-        guard y != geometry.contentOffset.y else { return false }
-        scrollPosition.scrollTo(y: y)
-        return true
-    }
-
     private func placeholder(slot: Int) -> some View {
-        DropPlaceholder(height: model.dragging?.height)
+        DropPlaceholder(height: dragging?.height)
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Board.space)) } action: {
                 drag.measuredPlaceholder($0, laneID: lane.id, slot: slot, model: model)
             }
@@ -244,19 +233,67 @@ private struct LaneColumn: View {
     }
 }
 
+/// ScrollPosition changes at frame cadence. Keep its observation below the lane's filtering,
+/// header, and card construction; scrolling reuses the content value supplied by the lane.
+private struct LaneScrollView<Content: View>: View {
+    let model: AppModel
+    let laneID: String
+    let drag: BoardDrag
+    let content: Content
+    @ViewState private var viewportHeight: CGFloat = 0
+    @ViewState private var scrollPosition = ScrollPosition(edge: .top)
+    @ViewState private var scrollMetrics = BoardScrollMetrics()
+
+    var body: some View {
+        ScrollView(.vertical) {
+            content
+                .padding(.horizontal, 8)
+                .padding(.bottom, 4)
+                .frame(minHeight: viewportHeight, alignment: .top)
+        }
+        .scrollIndicators(.never)
+        .scrollPosition($scrollPosition)
+        .onScrollGeometryChange(for: ScrollGeometry.self, of: { $0 }) { _, geometry in
+            scrollMetrics.geometry = geometry
+            drag.scrolled(model: model)
+        }
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Board.space)) } action: {
+            viewportHeight = $0.height
+            drag.geometry.viewports[laneID] = $0
+        }
+        .onAppear { drag.scrollLaneBy[laneID] = scrollVertically(by:) }
+        .onDisappear { drag.scrollLaneBy[laneID] = nil }
+    }
+
+    private func scrollVertically(by step: CGFloat) -> Bool {
+        guard let geometry = scrollMetrics.geometry else { return false }
+        let limit = max(geometry.contentSize.height - geometry.containerSize.height, 0)
+        let y = min(max(geometry.contentOffset.y + step, 0), limit)
+        guard y != geometry.contentOffset.y else { return false }
+        scrollPosition.scrollTo(y: y)
+        return true
+    }
+}
+
 /// A card that can be dragged. While it is dragged, its spot shows as a dashed outline; while the drag
 /// is over its own lane, the spot closes, because the landing placeholder takes over.
-private struct BoardCard: View {
+private struct BoardCard: View, @MainActor Equatable {
     let model: AppModel
     let task: TaskItem
     let drag: BoardDrag
     let isCollapsed: Bool
+    let isDragged: Bool
+    let isLanding: Bool
+    // Parent lane changes must not rebuild unchanged cards. Local gesture/state and the
+    // model properties read by body still invalidate this view through their own observation.
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.model === rhs.model && lhs.drag === rhs.drag && lhs.task == rhs.task
+            && lhs.isCollapsed == rhs.isCollapsed && lhs.isDragged == rhs.isDragged
+            && lhs.isLanding == rhs.isLanding
+    }
+
     @GestureState private var isPressed = false
     @ViewState private var measurementID = UUID()
-
-    private var isDragged: Bool {
-        model.dragging?.taskID == task.id
-    }
 
     var body: some View {
         #if TEST_TOOLS
@@ -281,7 +318,7 @@ private struct BoardCard: View {
         .onDisappear { drag.geometry.removeCard(task.id, owner: measurementID) }
         .opacity(isDragged ? 0 : 1)
         .overlay {
-            if isDragged && !isCollapsed && model.dragging?.isLanding == false {
+            if isDragged && !isCollapsed && !isLanding {
                 DropPlaceholder(height: nil, isOrigin: true)
             }
         }
