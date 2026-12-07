@@ -20,10 +20,11 @@ JSON whenever you like.
 
 | The whole app | CPU when idle | Memory when idle | Accounts to make |
 | --- | --- | --- | --- |
-| 3.6 MB | 0.03% | 45 MB | 0 |
+| 3.6 MB | 0.01% | 32 MB | 0 |
 
-Measured on a MacBook Air (M1, 16 GB) with sample data: the installed app (agent command included),
-then CPU and memory a minute after launch with the window open.
+Measured on a MacBook Air (M1, 16 GB), macOS 15.8.3, with sample data and Home open: the shipping
+app (agent command included), then process CPU over ten idle seconds and physical footprint after
+at least a minute of startup settling.
 
 ## Features
 

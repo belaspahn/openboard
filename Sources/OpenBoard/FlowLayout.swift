@@ -56,6 +56,10 @@ struct FlowLayout: Layout {
 
     func makeCache(subviews: Subviews) -> Cache {
         #if TEST_TOOLS
+        let timingStart = DragProfile.startTiming()
+        defer { DragProfile.finishTiming("chip_measurement", since: timingStart) }
+        #endif
+        #if TEST_TOOLS
         if DragProfile.active { DragProfile.chipMeasurements += subviews.count }
         #endif
         return Cache(sizes: subviews.map { $0.sizeThatFits(.unspecified) })
@@ -64,10 +68,18 @@ struct FlowLayout: Layout {
     // The default updateCache recreates intrinsic measurements for changed text, settings,
     // or children. A width-only proposal changes wrapping without remeasuring each chip.
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGSize {
-        cache.arrangement(width: proposal.width ?? .infinity, spacing: spacing).size
+        #if TEST_TOOLS
+        let timingStart = DragProfile.startTiming()
+        defer { DragProfile.finishTiming("chip_size_layout", since: timingStart) }
+        #endif
+        return cache.arrangement(width: proposal.width ?? .infinity, spacing: spacing).size
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) {
+        #if TEST_TOOLS
+        let timingStart = DragProfile.startTiming()
+        defer { DragProfile.finishTiming("chip_placement", since: timingStart) }
+        #endif
         let layout = cache.arrangement(width: bounds.width, spacing: spacing)
         for index in subviews.indices {
             let origin = layout.origins[index]

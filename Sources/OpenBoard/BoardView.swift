@@ -154,17 +154,15 @@ private struct LaneColumn: View, @MainActor Equatable {
             }
             ForEach(Array(tasks.enumerated()), id: \.element.id) { index, task in
                 let slot = index - ((draggedIndex.map { $0 < index } ?? false) ? 1 : 0)
-                VStack(spacing: 0) {
-                    if let dropSlot, index != draggedIndex, slot == dropSlot {
-                        spaced(placeholder(slot: dropSlot))
-                    }
-                    let isCollapsed = dropSlot != nil && dragging?.taskID == task.id
-                    BoardCard(model: model, task: task, drag: drag, isCollapsed: isCollapsed,
-                              isDragged: dragging?.taskID == task.id,
-                              isLanding: dragging?.isLanding == true)
-                        .equatable()
-                        .padding(.bottom, isCollapsed ? 0 : density.spacing)
-                }
+                LaneCardRow(model: model, task: task, drag: drag, laneID: lane.id,
+                            placeholderSpace: placeholderSpace,
+                            placeholderSlot: index != draggedIndex && slot == dropSlot ? dropSlot : nil,
+                            placeholderHeight: dragging?.height,
+                            isCollapsed: dropSlot != nil && dragging?.taskID == task.id,
+                            isDragged: dragging?.taskID == task.id,
+                            isLanding: dragging?.isLanding == true,
+                            spacing: density.spacing)
+                    .equatable()
             }
             if let dropSlot, dropSlot >= otherCount {
                 spaced(placeholder(slot: dropSlot))
@@ -219,16 +217,69 @@ private struct LaneColumn: View, @MainActor Equatable {
     }
 
     private func placeholder(slot: Int) -> some View {
-        DropPlaceholder(height: dragging?.height)
+        LanePlaceholder(model: model, drag: drag, laneID: lane.id, slot: slot,
+                        height: dragging?.height, space: placeholderSpace)
+    }
+
+}
+
+/// Only the old and new insertion rows change when the target crosses a card. Keeping the entire
+/// row equatable also protects its stack/layout nodes, not just the TaskCard body inside them.
+private struct LaneCardRow: View, @MainActor Equatable {
+    let model: AppModel
+    let task: TaskItem
+    let drag: BoardDrag
+    let laneID: String
+    let placeholderSpace: Namespace.ID
+    let placeholderSlot: Int?
+    let placeholderHeight: CGFloat?
+    let isCollapsed: Bool
+    let isDragged: Bool
+    let isLanding: Bool
+    let spacing: CGFloat
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.model === rhs.model && lhs.drag === rhs.drag && lhs.task == rhs.task
+            && lhs.laneID == rhs.laneID && lhs.placeholderSpace == rhs.placeholderSpace
+            && lhs.placeholderSlot == rhs.placeholderSlot && lhs.placeholderHeight == rhs.placeholderHeight
+            && lhs.isCollapsed == rhs.isCollapsed && lhs.isDragged == rhs.isDragged
+            && lhs.isLanding == rhs.isLanding && lhs.spacing == rhs.spacing
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if let slot = placeholderSlot {
+                LanePlaceholder(model: model, drag: drag, laneID: laneID, slot: slot,
+                                height: placeholderHeight, space: placeholderSpace)
+                    .padding(.bottom, spacing)
+            }
+            BoardCard(model: model, task: task, drag: drag, laneID: laneID,
+                      isCollapsed: isCollapsed, isDragged: isDragged, isLanding: isLanding)
+                .equatable()
+                .padding(.bottom, isCollapsed ? 0 : spacing)
+        }
+    }
+}
+
+private struct LanePlaceholder: View {
+    let model: AppModel
+    let drag: BoardDrag
+    let laneID: String
+    let slot: Int
+    let height: CGFloat?
+    let space: Namespace.ID
+
+    var body: some View {
+        DropPlaceholder(height: height)
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Board.space)) } action: {
-                drag.measuredPlaceholder($0, laneID: lane.id, slot: slot, model: model)
+                drag.measuredPlaceholder($0, laneID: laneID, slot: slot, model: model)
             }
             .onDisappear {
-                if drag.geometry.placeholders[lane.id]?.slot == slot {
-                    drag.geometry.placeholders[lane.id] = nil
+                if drag.geometry.placeholders[laneID]?.slot == slot {
+                    drag.geometry.placeholders[laneID] = nil
                 }
             }
-            .matchedGeometryEffect(id: "placeholder", in: placeholderSpace)
+            .matchedGeometryEffect(id: "placeholder", in: space)
             .id(slot)
     }
 }
@@ -240,6 +291,7 @@ private struct LaneScrollView<Content: View>: View {
     let laneID: String
     let drag: BoardDrag
     let content: Content
+    @ViewState private var nativeScroll = BoardLaneScroll()
     @ViewState private var viewportHeight: CGFloat = 0
     @ViewState private var scrollPosition = ScrollPosition(edge: .top)
     @ViewState private var scrollMetrics = BoardScrollMetrics()
@@ -247,6 +299,12 @@ private struct LaneScrollView<Content: View>: View {
     var body: some View {
         ScrollView(.vertical) {
             content
+                .coordinateSpace(name: laneID)
+                .onGeometryChange(for: CGPoint.self) { $0.frame(in: .named(Board.space)).origin } action: {
+                    drag.geometry.measureContentOrigin($0, laneID: laneID)
+                    drag.scrolled(model: model)
+                }
+                .background { BoardLaneScrollProbe(driver: nativeScroll) }
                 .padding(.horizontal, 8)
                 .padding(.bottom, 4)
                 .frame(minHeight: viewportHeight, alignment: .top)
@@ -262,10 +320,18 @@ private struct LaneScrollView<Content: View>: View {
             drag.geometry.viewports[laneID] = $0
         }
         .onAppear { drag.scrollLaneBy[laneID] = scrollVertically(by:) }
-        .onDisappear { drag.scrollLaneBy[laneID] = nil }
+        .onDisappear {
+            drag.scrollLaneBy[laneID] = nil
+            drag.geometry.removeContentOrigin(laneID: laneID)
+        }
     }
 
     private func scrollVertically(by step: CGFloat) -> Bool {
+        #if TEST_TOOLS
+        if BoardLaneScroll.enabled, let moved = nativeScroll.scroll(by: step) { return moved }
+        #else
+        if let moved = nativeScroll.scroll(by: step) { return moved }
+        #endif
         guard let geometry = scrollMetrics.geometry else { return false }
         let limit = max(geometry.contentSize.height - geometry.containerSize.height, 0)
         let y = min(max(geometry.contentOffset.y + step, 0), limit)
@@ -281,13 +347,14 @@ private struct BoardCard: View, @MainActor Equatable {
     let model: AppModel
     let task: TaskItem
     let drag: BoardDrag
+    let laneID: String
     let isCollapsed: Bool
     let isDragged: Bool
     let isLanding: Bool
     // Parent lane changes must not rebuild unchanged cards. Local gesture/state and the
     // model properties read by body still invalidate this view through their own observation.
     static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.model === rhs.model && lhs.drag === rhs.drag && lhs.task == rhs.task
+        lhs.model === rhs.model && lhs.drag === rhs.drag && lhs.task == rhs.task && lhs.laneID == rhs.laneID
             && lhs.isCollapsed == rhs.isCollapsed && lhs.isDragged == rhs.isDragged
             && lhs.isLanding == rhs.isLanding
     }
@@ -311,8 +378,8 @@ private struct BoardCard: View, @MainActor Equatable {
                 if let title { model.renameTask(task, to: title) } else { model.renamingTaskID = nil }
             }
         )
-        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Board.space)) } action: {
-            drag.geometry.measureCard(task.id, owner: measurementID, frame: $0)
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(laneID)) } action: {
+            drag.geometry.measureCard(task.id, owner: measurementID, frame: $0, laneID: laneID)
             drag.scrolled(model: model)
         }
         .onDisappear { drag.geometry.removeCard(task.id, owner: measurementID) }
