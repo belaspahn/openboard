@@ -96,6 +96,9 @@ private struct LaneColumn: View {
     }
 
     var body: some View {
+        #if TEST_TOOLS
+        let _ = { if DragProfile.active { DragProfile.laneBodies += 1 } }()
+        #endif
         let tasks = tasks
         let hiddenDoneCount = lane.status == .done
             ? model.tasks(in: lane).filter(model.matchesFilters).count - tasks.count : 0
@@ -256,6 +259,9 @@ private struct BoardCard: View {
     }
 
     var body: some View {
+        #if TEST_TOOLS
+        let _ = { if DragProfile.active { DragProfile.cardBodies += 1 } }()
+        #endif
         TaskCard(
             task: task,
             identifier: model.identifier(of: task),

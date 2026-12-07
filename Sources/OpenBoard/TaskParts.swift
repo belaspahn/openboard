@@ -77,6 +77,9 @@ struct TaskCard: View {
     }
 
     var body: some View {
+        #if TEST_TOOLS
+        let _ = { if DragProfile.active { DragProfile.taskBodies += 1 } }()
+        #endif
         VStack(alignment: .leading, spacing: density.spacing) {
             if showsID {
                 HStack(spacing: 6) {

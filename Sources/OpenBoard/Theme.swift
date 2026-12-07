@@ -222,6 +222,9 @@ struct FlowLayout: Layout {
             var x = bounds.minX
             for index in row.indices {
                 let size = subviews[index].sizeThatFits(.unspecified)
+                #if TEST_TOOLS
+                if DragProfile.active { DragProfile.chipMeasurements += 1 }
+                #endif
                 subviews[index].place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
                 x += size.width + spacing
             }
@@ -236,9 +239,15 @@ struct FlowLayout: Layout {
     }
 
     private func rows(for subviews: Subviews, width: CGFloat) -> [Row] {
+        #if TEST_TOOLS
+        if DragProfile.active { DragProfile.flowLayouts += 1 }
+        #endif
         var rows = [Row()]
         for index in subviews.indices {
             let size = subviews[index].sizeThatFits(.unspecified)
+                #if TEST_TOOLS
+                if DragProfile.active { DragProfile.chipMeasurements += 1 }
+                #endif
             let needed = rows[rows.count - 1].indices.isEmpty ? size.width : rows[rows.count - 1].width + spacing + size.width
             if needed > width && !rows[rows.count - 1].indices.isEmpty {
                 rows.append(Row())
