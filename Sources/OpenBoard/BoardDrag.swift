@@ -22,6 +22,10 @@ final class BoardGeometry {
     private var nextGeneration = 0
 
     func measureCard(_ id: String, owner: UUID, frame: CGRect) {
+        #if TEST_TOOLS
+        let measurementStart = DragProfile.startTiming()
+        defer { DragProfile.finishTiming("card_geometry", since: measurementStart) }
+        #endif
         let generation = cardMeasurements[id]?[owner]?.generation ?? nextGeneration
         if cardMeasurements[id]?[owner] == nil { nextGeneration += 1 }
         cardMeasurements[id, default: [:]][owner] = (generation, frame)
@@ -203,8 +207,18 @@ final class BoardDrag: NSObject {
 
     private func retarget(model: AppModel) {
         guard let dragging = model.dragging else { return }
+        #if TEST_TOOLS
+        let targetStart = DragProfile.startTiming()
+        #endif
         let target = target(at: pointer.location, dragging: dragging, model: model)
+        #if TEST_TOOLS
+        DragProfile.finishTiming("target_calculation", since: targetStart)
+        #endif
         if target != dragging.target {
+            #if TEST_TOOLS
+            let publishStart = DragProfile.startTiming()
+            defer { DragProfile.finishTiming("target_publication", since: publishStart) }
+            #endif
             withAnimation(Board.motion) { model.dragging?.target = target }
         }
     }

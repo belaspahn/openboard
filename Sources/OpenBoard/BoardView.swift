@@ -240,6 +240,9 @@ private struct LaneScrollView<Content: View>: View {
     let laneID: String
     let drag: BoardDrag
     let content: Content
+    #if TEST_TOOLS
+    @ViewState private var nativeScroll = NativeScrollExperiment()
+    #endif
     @ViewState private var viewportHeight: CGFloat = 0
     @ViewState private var scrollPosition = ScrollPosition(edge: .top)
     @ViewState private var scrollMetrics = BoardScrollMetrics()
@@ -247,6 +250,9 @@ private struct LaneScrollView<Content: View>: View {
     var body: some View {
         ScrollView(.vertical) {
             content
+                #if TEST_TOOLS
+                .background { if NativeScrollExperiment.enabled { NativeScrollProbe(experiment: nativeScroll) } }
+                #endif
                 .padding(.horizontal, 8)
                 .padding(.bottom, 4)
                 .frame(minHeight: viewportHeight, alignment: .top)
@@ -266,6 +272,9 @@ private struct LaneScrollView<Content: View>: View {
     }
 
     private func scrollVertically(by step: CGFloat) -> Bool {
+        #if TEST_TOOLS
+        if NativeScrollExperiment.enabled, let moved = nativeScroll.scroll(by: step) { return moved }
+        #endif
         guard let geometry = scrollMetrics.geometry else { return false }
         let limit = max(geometry.contentSize.height - geometry.containerSize.height, 0)
         let y = min(max(geometry.contentOffset.y + step, 0), limit)
