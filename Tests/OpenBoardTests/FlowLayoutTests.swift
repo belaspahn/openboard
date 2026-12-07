@@ -41,10 +41,10 @@ final class FlowLayoutTests: XCTestCase {
             for spacing: CGFloat in [0, 4, 6, 12] {
                 for width: CGFloat in [0, 1, 50, 100, 240, 300, .infinity, 100, 0] {
                     let expected = reference(sizes, width: width, spacing: spacing)
-                    let actual = cache.arrangement(width: width, spacing: spacing)
+                    let actual = cache.arrangement(width: width, spacing: spacing) { index, _ in sizes[index] }
                     XCTAssertEqual(actual.size, expected.0)
                     XCTAssertEqual(actual.origins, expected.1)
-                    XCTAssertEqual(cache.arrangement(width: width, spacing: spacing).origins, expected.1)
+                    XCTAssertEqual((cache.arrangement(width: width, spacing: spacing) { index, _ in sizes[index] }).origins, expected.1)
                 }
             }
         }
@@ -52,9 +52,9 @@ final class FlowLayoutTests: XCTestCase {
 
     @MainActor func testChangedContentReplacesCachedMeasurements() async {
         var cache = FlowLayout.Cache(sizes: [CGSize(width: 50, height: 20), CGSize(width: 50, height: 20)])
-        XCTAssertEqual(cache.arrangement(width: 100, spacing: 4).size.height, 44)
+        XCTAssertEqual((cache.arrangement(width: 100, spacing: 4) { _, _ in CGSize(width: 50, height: 20) }).size.height, 44)
         cache = FlowLayout.Cache(sizes: [CGSize(width: 20, height: 30)])
-        XCTAssertEqual(cache.arrangement(width: 100, spacing: 4).size, CGSize(width: 20, height: 30))
+        XCTAssertEqual((cache.arrangement(width: 100, spacing: 4) { _, _ in CGSize(width: 20, height: 30) }).size, CGSize(width: 20, height: 30))
     }
     @MainActor func testSwiftUIInvalidatesCacheWhenChildSizesChange() async {
         func content(_ width: CGFloat) -> some View {
@@ -69,6 +69,46 @@ final class FlowLayoutTests: XCTestCase {
         XCTAssertEqual(host.fittingSize.height, 38, accuracy: 0.01)
         host.rootView = content(20)
         XCTAssertEqual(host.fittingSize.height, 22, accuracy: 0.01)
+    }
+
+    @MainActor private final class WidthMeasurements {
+        var widths: [CGFloat] = []
+        func measure(_ index: Int, _ width: CGFloat) -> CGSize {
+            XCTAssertEqual(index, 0, "Fitting children must retain their intrinsic measurement")
+            widths.append(width)
+            return CGSize(width: width, height: width < 100 ? 60 : 40)
+        }
+    }
+
+    @MainActor func testOversizedMeasurementsAreReusedAndInvalidatedByWidth() async {
+        var cache = FlowLayout.Cache(sizes: [CGSize(width: 180, height: 20), CGSize(width: 30, height: 10)])
+        let measurements = WidthMeasurements()
+        let narrow = cache.arrangement(width: 100, spacing: 4, measureOversized: measurements.measure)
+        XCTAssertEqual(narrow.sizes, [CGSize(width: 100, height: 40), CGSize(width: 30, height: 10)])
+        XCTAssertEqual(narrow.origins, [.zero, CGPoint(x: 0, y: 44)])
+        XCTAssertEqual(narrow.size, CGSize(width: 100, height: 54))
+        _ = cache.arrangement(width: 100, spacing: 4, measureOversized: measurements.measure)
+        _ = cache.arrangement(width: 100, spacing: 8, measureOversized: measurements.measure)
+        XCTAssertEqual(measurements.widths, [100], "Placement and spacing changes reuse width-constrained sizes")
+        _ = cache.arrangement(width: 80, spacing: 4, measureOversized: measurements.measure)
+        let wide = cache.arrangement(width: 240, spacing: 4, measureOversized: measurements.measure)
+        XCTAssertEqual(wide.sizes[0], CGSize(width: 180, height: 20))
+        _ = cache.arrangement(width: 100, spacing: 4, measureOversized: measurements.measure)
+        XCTAssertEqual(measurements.widths, [100, 80, 100])
+    }
+
+    @MainActor func testWrappingTextFitsNarrowProposalAndRecoversWhenWidened() async {
+        let title = "A long label that needs several lines inside a narrow inspector"
+        func content(_ width: CGFloat) -> some View {
+            FlowLayout { Text(title).font(.system(size: 14)) }.frame(width: width)
+        }
+        let host = NSHostingView(rootView: content(110))
+        let narrowHeight = host.fittingSize.height
+        XCTAssertGreaterThan(narrowHeight, 30)
+        host.rootView = content(500)
+        XCTAssertLessThan(host.fittingSize.height, narrowHeight)
+        host.rootView = content(110)
+        XCTAssertEqual(host.fittingSize.height, narrowHeight, accuracy: 0.01)
     }
 
 }

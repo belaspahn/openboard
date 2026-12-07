@@ -9,15 +9,28 @@ struct FlowLayout: Layout {
         let sizes: [CGSize]
         private var width: CGFloat?
         private var spacing: CGFloat?
+        private var measuredWidth: CGFloat?
+        private var measuredSizes: [CGSize] = []
         private var result = Arrangement()
 
         init(sizes: [CGSize]) { self.sizes = sizes }
 
-        mutating func arrangement(width: CGFloat, spacing: CGFloat) -> Arrangement {
+        mutating func arrangement(
+            width: CGFloat, spacing: CGFloat,
+            measureOversized: (Int, CGFloat) -> CGSize
+        ) -> Arrangement {
             if self.width == width && self.spacing == spacing { return result }
             self.width = width
             self.spacing = spacing
-            result = Arrangement(sizes: sizes, width: width, spacing: spacing)
+            // Only oversized children need a width proposal. Keep these measurements
+            // through placement and spacing changes; invalidate them when width changes.
+            if measuredWidth != width {
+                measuredWidth = width
+                measuredSizes = sizes.enumerated().map { index, ideal in
+                    ideal.width > width ? measureOversized(index, width) : ideal
+                }
+            }
+            result = Arrangement(sizes: measuredSizes, width: width, spacing: spacing)
             #if TEST_TOOLS
             if DragProfile.active { DragProfile.flowLayouts += 1 }
             #endif
@@ -28,10 +41,12 @@ struct FlowLayout: Layout {
     struct Arrangement {
         var size: CGSize = .zero
         var origins: [CGPoint] = []
+        var sizes: [CGSize] = []
 
         init() {}
 
         init(sizes: [CGSize], width: CGFloat, spacing: CGFloat) {
+            self.sizes = sizes
             origins.reserveCapacity(sizes.count)
             var rowWidth: CGFloat = 0
             var rowHeight: CGFloat = 0
@@ -66,13 +81,15 @@ struct FlowLayout: Layout {
     }
 
     // The default updateCache recreates intrinsic measurements for changed text, settings,
-    // or children. A width-only proposal changes wrapping without remeasuring each chip.
+    // or children. Width changes remeasure only children wider than the available space.
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGSize {
         #if TEST_TOOLS
         let timingStart = DragProfile.startTiming()
         defer { DragProfile.finishTiming("chip_size_layout", since: timingStart) }
         #endif
-        return cache.arrangement(width: proposal.width ?? .infinity, spacing: spacing).size
+        return cache.arrangement(width: max(0, proposal.width ?? .infinity), spacing: spacing) { index, width in
+            subviews[index].sizeThatFits(ProposedViewSize(width: width, height: nil))
+        }.size
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) {
@@ -80,11 +97,13 @@ struct FlowLayout: Layout {
         let timingStart = DragProfile.startTiming()
         defer { DragProfile.finishTiming("chip_placement", since: timingStart) }
         #endif
-        let layout = cache.arrangement(width: bounds.width, spacing: spacing)
+        let layout = cache.arrangement(width: max(0, bounds.width), spacing: spacing) { index, width in
+            subviews[index].sizeThatFits(ProposedViewSize(width: width, height: nil))
+        }
         for index in subviews.indices {
             let origin = layout.origins[index]
             subviews[index].place(at: CGPoint(x: bounds.minX + origin.x, y: bounds.minY + origin.y),
-                                  proposal: ProposedViewSize(cache.sizes[index]))
+                                  proposal: ProposedViewSize(layout.sizes[index]))
         }
     }
 }

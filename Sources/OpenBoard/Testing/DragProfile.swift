@@ -103,8 +103,9 @@ final class DragProfile: NSObject {
         NSApp.activate(); window.makeKeyAndOrderFront(nil)
         model.destination = .project(project.id); model.projectTab = .workItems
         model.defaults.set(WorkLayout.kanban.rawValue, forKey: SettingKey.workLayout)
-        let cardStyle = CardStyle(rawValue: ProcessInfo.processInfo.environment["APP_DRAG_PROFILE_CARD_STYLE"] ?? "solid") ?? .solid
-        model.defaults.set(cardStyle.rawValue, forKey: SettingKey.cardStyle)
+        // The fixture selects persisted values, independent of the UI enum's name.
+        let cardStyle = ProcessInfo.processInfo.environment["APP_DRAG_PROFILE_CARD_STYLE"] == "glass" ? "glass" : "solid"
+        model.defaults.set(cardStyle, forKey: SettingKey.cardStyle)
         model.clearFilters()
         guard let lane = model.lanes.first(where: { $0.status == .todo }) else { exit(2) }
         do {
@@ -155,7 +156,7 @@ final class DragProfile: NSObject {
         guard model.dragging == nil else { print("PROFILE drag did not finish"); exit(2) }
         results.append(await profiler.phase("settled", screen: screen))
         let report: [String: Any] = ["measurement": "main-run-loop display callback intervals, not presentation times", "display_hz": screen.maximumFramesPerSecond,
-            "os": ProcessInfo.processInfo.operatingSystemVersionString, "window_points": [1500, 900], "card_style": cardStyle.rawValue, "results": results]
+            "os": ProcessInfo.processInfo.operatingSystemVersionString, "window_points": [1500, 900], "card_style": cardStyle, "results": results]
         do { try JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys]).write(to: URL(fileURLWithPath: output)) }
         catch { print(error); exit(2) }
         NSApp.terminate(nil)
