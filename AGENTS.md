@@ -22,6 +22,7 @@ Every command prints JSON. Errors go to stderr with exit code 1 and say what to 
 ```
 openboard projects                                  projects, keys, lanes, labels, modules
 openboard tasks WEB [--status doing] [--label Bug] [--module Launch] [--all] [--archived]
+              [--agent claude] [--session working]
                                                     open work items in board order (--all adds done,
                                                     --archived lists the archived ones instead)
 openboard show WEB-12                               one item with notes and change history
@@ -31,6 +32,9 @@ openboard add WEB "Title" [--notes …] [--status todo] [--priority high] [--typ
 openboard edit WEB-12 [--title …] [--notes …] [--append-notes …] [--status doing]
               [--priority …] [--type …] [--due 2026-12-01 | --no-due]
               [--label …]… [--add-label …] [--remove-label …] [--module … | --no-module]
+              [--agent-session blocked | working]
+openboard claim WEB-12 --agent claude [--force]     take it before you start: moves it to In Progress
+openboard release WEB-12 [--agent claude]           hand it back unfinished, for another agent
 openboard move WEB-12 "In Progress"                 same as edit --status
 openboard done WEB-12                               move to the Done lane
 openboard archive WEB-12                            hide it from the board; kept, with its history
@@ -47,16 +51,27 @@ change some. `--append-notes` adds a paragraph to the notes; prefer it to rewrit
 ## MCP
 
 Add it to Claude Code with `claude mcp add openboard -- openboard mcp`. Tools: `list_projects`,
-`list_tasks`, `get_task`, `search_tasks`, `create_task`, `update_task`, `archive_task`,
-`restore_task`. They take the same fields as the command, in snake_case (`append_notes`,
-`add_labels`, `include_done`, `archived`). There is no delete tool: archive instead, which the user
+`list_tasks`, `get_task`, `search_tasks`, `create_task`, `update_task`, `claim_task`,
+`release_task`, `archive_task`, `restore_task`. They take the same fields as the command, in
+snake_case (`append_notes`, `add_labels`, `include_done`, `archived`, `agent_session`). There is no delete tool: archive instead, which the user
 can undo in the app.
+
+## Claiming work
+
+When more than one agent works on a board, claim an item before you start, so no other agent takes
+it. `claim_task` with your agent name (`claude`, `codex`; letters, digits, `.`, `-`, `_`) moves the
+item to In Progress and marks it `working` for you; the board shows who holds it. If another agent
+holds it, the claim is refused with its name: pick another item. Set `agent_session` to `blocked`
+when you're stuck and keep the item, and back to `working` when you go on. When you finish, move it
+to `done`, which ends the claim; to stop without finishing, `release_task` it. `force` takes over an
+item another agent left behind; use it only when the user asks. To pick up where you left off, list
+your items with `agent` and `session`.
 
 ## Good habits
 
 - Read before you write: `show` the task, or `tasks` the lane, so you don't duplicate work.
 - Keep titles short and put detail in notes. Add what you did with `append_notes`.
-- Move a task to `doing` when you start it and to `done` when it's finished.
+- Claim a task (or move it to `doing`) when you start it and move it to `done` when it's finished.
 - The data is the user's own. To get rid of a duplicate or dropped item, archive it; delete only
   when the user asks.
 
@@ -77,7 +92,7 @@ Rust core plus a SwiftUI app, local SQLite data, no server, no Xcode project.
 
 - `core/` Rust crate `openboard-core`: models, rules, SQLite (`rusqlite`, bundled), JSON export and import. All logic and validation live here.
   - `src/store.rs` the `ProjectStore` object exported to Swift; task edits record a `TaskChange` each (the task's history). `src/db.rs` schema migrations and queries. `src/transfer.rs` export and import. `src/search.rs` the ⌘K search: every word must match somewhere (title, notes, id, labels, module, cycle, project), ranked, any script.
-  - `src/agent.rs` what agents use: tools (`list_projects`, `list_tasks`, `get_task`, `search_tasks`, `create_task`, `update_task`, `archive_task`, `restore_task`, plus `delete_task` for the command only: agents archive instead) that take names people see (`WEB-12`, lane names, label names), the MCP handler, and the command-line parser. `src/bin/openboard.rs` is the `openboard` command (`openboard mcp` serves MCP on stdio). The first part of `AGENTS.md` (above its marker line) is the guide built into the binary (`openboard help`, MCP `instructions`), so keep it in step with the tools.
+  - `src/agent.rs` what agents use: tools (`list_projects`, `list_tasks`, `get_task`, `search_tasks`, `create_task`, `update_task`, `claim_task`, `release_task`, `archive_task`, `restore_task`, plus `delete_task` for the command only: agents archive instead) that take names people see (`WEB-12`, lane names, label names), the MCP handler, and the command-line parser. `src/bin/openboard.rs` is the `openboard` command (`openboard mcp` serves MCP on stdio). The first part of `AGENTS.md` (above its marker line) is the guide built into the binary (`openboard help`, MCP `instructions`), so keep it in step with the tools.
 - `Sources/OpenBoardCore/` and `Sources/OpenBoardCoreFFI/include/` are generated by `build.sh` (UniFFI). Never edit them; they are git-ignored.
 - `Sources/OpenBoard/` the SwiftUI app. `AppModel.swift` holds state and calls the store (projects, labels, modules, and lanes in `AppModel+Projects.swift`; work items, export, and import in `AppModel+Tasks.swift`); views stay thin. The loaded arrays are written only in `AppModel.swift` (`reload`, the `replaceLocally` helpers), and `attempt` wraps every store call so a failure shows as `errorMessage`. `Entry.swift` is `@main`: the app, or the agent command when started as `openboard`.
   - Window (`ContentView.swift`): no title bar and no split view. The sidebar and the page sit side by side on one background (sidebar material plus the project theme); the page is a rounded card inset by the page frame (Settings > Appearance, ⌥⌘F), so sidebar and frame read as one surface. The sidebar resizes by its edge (210 to 320 pt) and hides with ⌘S (`model.isSidebarVisible`); hidden, it takes the traffic lights with it and peeks in from the left edge. The selected work item opens in `TaskPanel` (`TaskDetailView.swift`) on the right, on the same background, with Details and History tabs. Title and notes save after a 2 s pause, on Return, on leaving the field, or with the ✓ that shows while they're unsaved; everything else saves at once. The store folds a title or notes change into the previous one to the same field within a minute (`record_text`), so History shows one entry per edit. Replacing the `.sidebar` command group drops groups placed `before: .sidebar`, so the View menu items all live in one `CommandGroup(replacing: .sidebar)`.
@@ -95,6 +110,7 @@ Rust core plus a SwiftUI app, local SQLite data, no server, no Xcode project.
   - It draws with Cairo unless `GSK_RENDERER` is set (the numbers are in the README and beside the line in `main`). Below 1100 px wide (`State::compact`, half a screen when tiled) the sidebar gives way to an open task panel and Home stacks.
   - Check: `cd linux && cargo test && cargo clippy --all-targets`, then look at the window in light and dark with `OPENBOARD_STORE` on a copy in `/tmp`. `linux/install.sh` builds and installs for the user; in a release download it installs the binary beside it (`release.yml` packs it).
 - `samples/sample-data.json` is an export file with test data (5 projects, cycles, modules, labels). A Rust test imports it, so keep it in step with the export format.
+- Agent claims: a task's `agent` and `agent_session` (`working`, `blocked`, `idle`, or empty) change only through `claim_task`, `release_task`, and `set_agent_session` in `store.rs`, which run in a `BEGIN IMMEDIATE` transaction because every agent is its own process with its own connection; `upsert_task` leaves both columns alone on an existing row, so a save from an older copy can't undo a claim. Done and archive end a claim. The apps show who holds an item and can release it; they never claim.
 - Lanes: every project has one Backlog lane plus board lanes typed To Do, In Progress, or Done. A task's status is always its lane's type; Rust keeps them in sync.
 - `site/` the website: one landing page (`index.html`, `styles.css`, `main.js`, and `theme.js`, a working copy of the theme editor that recolors a small window), plain HTML/CSS/JS with no build step, showing the app's light look. `site/shared/` holds `facts.js` (the numbers and links), `clips/` (videos), `shots/`, and `icons/`. Downloads link to `releases/latest/download/OpenBoard.dmg`.
 

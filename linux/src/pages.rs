@@ -7,7 +7,7 @@ use std::rc::Rc;
 use gtk::prelude::*;
 use gtk::{gdk, glib};
 use gtk4 as gtk;
-use openboard_core::{Lane, PinKind, Priority, Project, TaskItem, TaskStatus};
+use openboard_core::{AgentSession, Lane, PinKind, Priority, Project, TaskItem, TaskStatus};
 
 use crate::ui::{self, Glyph, Item, Rgb};
 use crate::{A, Filter, State, View, dialogs};
@@ -168,6 +168,14 @@ fn chips(s: &State, task: &TaskItem) -> Vec<(gtk::Box, i32)> {
         let class = if is_overdue(task, &ui::today()) { "overdue" } else { "" };
         chips.push(ui::chip(Some(ui::glyph(Glyph::Icon("calendar"), 12)), &ui::due_text(due), class));
     }
+    if task.agent_session.holds() {
+        let blocked = task.agent_session == AgentSession::Blocked;
+        let icon = if blocked { "alert" } else { "spark" };
+        let (chip, width) =
+            ui::chip(Some(ui::glyph(Glyph::Icon(icon), 12)), &task.agent, if blocked { "overdue" } else { "" });
+        chip.set_tooltip_text(Some(&format!("Held by {}{}", task.agent, if blocked { ", blocked" } else { "" })));
+        chips.push((chip, width));
+    }
     chips
 }
 
@@ -187,6 +195,12 @@ fn task_items(app: &A, task: &TaskItem) -> Vec<Item> {
     items.push(ui::item(if pinned { "Unpin" } else { "Pin to sidebar" }, move || {
         a.toggle_pin(PinKind::Task, &id, pinned)
     }));
+    if task.agent_session.holds() {
+        let (a, id) = (app.clone(), task.id.clone());
+        items.push(ui::item(&format!("Release from {}", task.agent), move || {
+            a.act(a.store.release_task(id.clone(), None));
+        }));
+    }
     let (a, id) = (app.clone(), task.id.clone());
     items.push(ui::item("Archive", move || {
         a.act(a.store.archive_task(id.clone()));

@@ -85,6 +85,16 @@ public static class Names
         _ => "Task",
     };
 
+    public static bool Holds(this AgentSession session) => session is AgentSession.Working or AgentSession.Blocked;
+
+    public static string Title(this AgentSession session) => session switch
+    {
+        AgentSession.Working => "Working",
+        AgentSession.Blocked => "Blocked",
+        AgentSession.Idle => "Idle",
+        _ => "None",
+    };
+
     public static string Title(this Priority priority) => priority switch
     {
         Priority.Urgent => "Urgent",

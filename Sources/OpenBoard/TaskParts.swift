@@ -74,6 +74,7 @@ struct TaskCard: View {
             || (showsDueDate && task.dueDate != nil)
             || (showsLabels && !labels.isEmpty)
             || (showsModule && module != nil)
+            || task.agentSession.holds
     }
 
     var body: some View {
@@ -123,6 +124,9 @@ struct TaskCard: View {
                     }
                     if showsDueDate, let dueDate = task.dueDate {
                         DueChip(dueDate: dueDate, isDone: isDone)
+                    }
+                    if task.agentSession.holds {
+                        AgentChip(task: task)
                     }
                 }
             }
@@ -185,6 +189,9 @@ struct TaskMenu: View {
             NSPasteboard.general.setString(model.identifier(of: task), forType: .string)
         }
         Divider()
+        if task.agentSession.holds {
+            Button("Release from \(task.agent)") { model.releaseTask(task) }
+        }
         Button("Archive") { model.archiveTask(task) }
         Button("Delete Task…", role: .destructive) { model.requestDelete(task) }
     }

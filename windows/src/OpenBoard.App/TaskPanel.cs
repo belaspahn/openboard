@@ -30,6 +30,8 @@ public sealed class TaskPanel
     private readonly CalendarDatePicker due = new() { HorizontalAlignment = HorizontalAlignment.Stretch, PlaceholderText = "No due date" };
     private readonly Button clearDue;
     private readonly FlowPanel labels = new() { Spacing = 4 };
+    private readonly StackPanel agent = new() { Orientation = Orientation.Horizontal, Spacing = 8 };
+    private FrameworkElement? agentRow;
     private readonly Button saveNotes;
     private readonly MarkdownEditor notes;
     private readonly StackPanel dates = new() { Spacing = 4 };
@@ -146,7 +148,8 @@ public sealed class TaskPanel
             Property("Priority", "", priority),
             Property("Labels", "", labels),
             Property("Due date", "", Ui.Columns("*,auto", due, clearDue)),
-            Property("Module", "", module));
+            Property("Module", "", module),
+            agentRow = Property("Agent", "\uE945", agent));
         var notesGroup = Ui.Column(6,
             Ui.Columns("*,auto", Ui.BodyStrong("Notes"), saveNotes),
             notes.Element);
@@ -268,6 +271,7 @@ public sealed class TaskPanel
             due.Date = Day.Date(task.DueDate) is { } date ? new DateTimeOffset(date) : null;
             clearDue.Visibility = task.DueDate is null ? Visibility.Collapsed : Visibility.Visible;
             RenderLabels(task);
+            RenderAgent(task);
             RenderDates(task);
             UpdateSaveButtons();
             if (showsHistory) RenderHistory(task);
@@ -275,6 +279,23 @@ public sealed class TaskPanel
         finally
         {
             syncing = false;
+        }
+    }
+
+    /// Who holds the item. Agents claim; here a person can only hand a held item back.
+    private void RenderAgent(TaskItem task)
+    {
+        agent.Children.Clear();
+        if (agentRow is not null) agentRow.Visibility = task.Agent.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+        if (task.Agent.Length == 0) return;
+        var state = task.AgentSession == AgentSession.None ? "" : $" · {task.AgentSession.Title()}";
+        agent.Children.Add(Ui.Text(task.Agent + state, 13, null, Ui.TextSecondary).Id("panel-agent"));
+        if (task.AgentSession.Holds())
+        {
+            agent.Children.Add(Ui.Button("Release", () =>
+            {
+                if (Model.SelectedTask is { } current) Model.ReleaseTask(current);
+            }).Tip($"Hand it back from {task.Agent} so another agent can claim it").Id("panel-release-agent"));
         }
     }
 

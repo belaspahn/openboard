@@ -38,6 +38,7 @@ enum SnapshotRunner {
                 SnapshotPage(name: "overview", destination: destination, tab: .overview),
                 SnapshotPage(name: "kanban", destination: destination),
                 SnapshotPage(name: "kanban-inspector", destination: destination, selectsTask: true),
+                SnapshotPage(name: "kanban-agent", destination: destination, selectsHeldTask: true),
                 SnapshotPage(name: "kanban-dragging", destination: destination, dragsTask: true),
                 SnapshotPage(name: "kanban-filtered", destination: destination, priorities: [.urgent, .high]),
                 SnapshotPage(name: "list", destination: destination, layout: .list),
@@ -57,7 +58,8 @@ enum SnapshotRunner {
                 model.projectTab = page.tab
                 model.priorityFilter = page.priorities
                 model.isSearching = page.searches
-                model.selectedTaskID = page.selectsTask ? firstInProgressTask(in: model)?.id : nil
+                model.selectedTaskID = page.selectsTask ? firstInProgressTask(in: model)?.id
+                    : page.selectsHeldTask ? model.tasks.first { $0.agentSession.holds }?.id : nil
                 model.dragging = page.dragsTask ? sampleDrag(in: model) : nil
                 try? await Task.sleep(for: .milliseconds(800))
                 capture(window, to: output.appending(path: "\(page.name)-\(mode).png"))
@@ -605,6 +607,25 @@ enum SnapshotRunner {
         log("AGENT cli exit \(process.terminationStatus) -> app shows it: \(shown.map { "\(model.identifier(of: $0)) \($0.status)" } ?? "no")")
         guard let shown else { return }
 
+        // An agent claims it from its own process; a second agent is refused; the app releases it.
+        let claim = { (agent: String) -> Int32 in
+            let process = Process()
+            process.executableURL = cli
+            process.arguments = ["--store", model.storePath, "claim", model.identifier(of: shown), "--agent", agent]
+            process.standardOutput = FileHandle.nullDevice
+            process.standardError = FileHandle.nullDevice
+            try? process.run()
+            process.waitUntilExit()
+            return process.terminationStatus
+        }
+        let first = claim("codex"), second = claim("claude")
+        try? await Task.sleep(for: .milliseconds(1800))
+        let held = model.tasks.first { $0.id == shown.id }
+        log("AGENT claim exit \(first), second claim exit \(second) -> app shows \(held.map { "\($0.agent) \($0.agentSession)" } ?? "no")")
+        if let held { model.releaseTask(held) }
+        let released = model.tasks.first { $0.id == shown.id }
+        log("AGENT release -> \(released.map { "\($0.agent) \($0.agentSession)" } ?? "no")")
+
         // Archive it, see it in the archive sheet, then restore it.
         model.selectedTaskID = shown.id
         try? await Task.sleep(for: .milliseconds(300))
@@ -922,6 +943,8 @@ enum SnapshotRunner {
         var tab: ProjectTab = .workItems
         var layout: WorkLayout = .kanban
         var selectsTask = false
+        /// Selects the task an agent holds, to show who has it in the task panel.
+        var selectsHeldTask = false
         var dragsTask = false
         var searches = false
         var priorities: Set<Priority> = []

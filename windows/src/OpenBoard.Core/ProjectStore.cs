@@ -67,6 +67,10 @@ public sealed class ProjectStore : IDisposable
     public void DeleteTask(string id) => Run("delete_task", new { id });
     public TaskItem ArchiveTask(string id) => Call<TaskItem>("archive_task", new { id });
     public TaskItem RestoreTask(string id) => Call<TaskItem>("restore_task", new { id });
+    public TaskItem ClaimTask(string id, string agent, bool force = false) => Call<TaskItem>("claim_task", new { id, agent, force });
+    public TaskItem ReleaseTask(string id, string? agent = null) => Call<TaskItem>("release_task", new { id, agent });
+    public TaskItem SetAgentSession(string id, AgentSession session) =>
+        Call<TaskItem>("set_agent_session", new { id, session = session.ToString().ToLowerInvariant() });
     public List<TaskItem> ArchivedTasks(string projectId) => Call<List<TaskItem>>("archived_tasks", new { project_id = projectId });
     public List<TaskChange> TaskHistory(string taskId) => Call<List<TaskChange>>("task_history", new { task_id = taskId });
 

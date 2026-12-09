@@ -139,6 +139,42 @@ struct KindIcon: View {
     }
 }
 
+extension AgentSession {
+    /// Working and blocked hold a task: no other agent can claim it.
+    var holds: Bool { self == .working || self == .blocked }
+
+    var title: String {
+        switch self {
+        case .none: "None"
+        case .working: "Working"
+        case .blocked: "Blocked"
+        case .idle: "Idle"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .blocked: "hand.raised"
+        default: "sparkles"
+        }
+    }
+}
+
+/// Who holds a task: the agent's name on a chip, orange while it's blocked.
+struct AgentChip: View {
+    let task: TaskItem
+
+    var body: some View {
+        Chip {
+            Image(systemName: task.agentSession.symbol)
+                .foregroundStyle(task.agentSession == .blocked ? Color.orange : Color.secondary)
+            Text(task.agent).lineLimit(1).foregroundStyle(.secondary)
+        }
+        .help("\(task.agent) · \(task.agentSession.title)")
+        .accessibilityLabel("Agent \(task.agent), \(task.agentSession.title)")
+    }
+}
+
 extension Priority {
     static let all: [Priority] = [.urgent, .high, .medium, .low, .noPriority]
 

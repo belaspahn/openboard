@@ -67,6 +67,8 @@ enum SeedData {
             _ = try store.setTaskLabels(taskId: contact.id, labelIds: [content.id])
         }
         _ = try store.pinItem(kind: .task, itemId: contact.id)
+        // An agent holds this one, so cards and the task panel show who has it.
+        _ = try store.claimTask(id: contact.id, agent: "claude", force: false)
         if let launch = planning.modules["Launch"] {
             _ = try store.pinItem(kind: .module, itemId: launch.id)
         }

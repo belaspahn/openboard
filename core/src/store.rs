@@ -1,14 +1,14 @@
 use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use rusqlite::Connection;
+use rusqlite::{Connection, TransactionBehavior};
 
 use crate::db;
 use crate::error::CoreError;
 use crate::model::{
-    Cycle, Lane, Module, NewProject, PROJECT_COLORS, Pin, PinKind, Priority, Project, TaskChange, TaskItem, TaskKind,
-    TaskLabel, TaskStatus, normalized_key, normalized_theme_colors, required_text, suggested_key, validate_cycle_dates,
-    validate_date,
+    AgentSession, Cycle, Lane, Module, NewProject, PROJECT_COLORS, Pin, PinKind, Priority, Project, TaskChange,
+    TaskItem, TaskKind, TaskLabel, TaskStatus, normalize_agent, normalized_key, normalized_theme_colors, required_text,
+    suggested_key, validate_cycle_dates, validate_date,
 };
 use crate::search::{SearchIndex, SearchResults};
 use crate::transfer::{self, ImportMode, ImportSummary};
@@ -370,6 +370,8 @@ impl ProjectStore {
             cycle_id: None,
             module_id: None,
             archived_at: None,
+            agent: String::new(),
+            agent_session: AgentSession::None,
         }
         .with_status(lane.status);
         if at_top {
@@ -606,7 +608,10 @@ impl ProjectStore {
         if task.archived_at.is_some() {
             return Ok(task);
         }
-        let archived = TaskItem { archived_at: Some(db::now_millis()), ..task };
+        if task.agent_session.holds() {
+            set_agent(&transaction, &task, &task.agent.clone(), AgentSession::None)?;
+        }
+        let archived = TaskItem { archived_at: Some(db::now_millis()), ..db::task(&transaction, &id)? };
         db::upsert_task(&transaction, &archived)?;
         db::delete_pin_for_item(&transaction, PinKind::Task, &id)?;
         record(&transaction, &id, "archived", "", "")?;
@@ -627,6 +632,95 @@ impl ProjectStore {
         record(&transaction, &id, "restored", "", "")?;
         transaction.commit()?;
         Ok(restored)
+    }
+
+    /// Gives the task to `agent` (`claude`, `codex`): its session becomes working and, unless it already
+    /// sits in an In Progress lane, it moves to the top of the first one. Refused for an archived or
+    /// done task, and while another agent holds it (working or blocked) unless `force` is set, for a
+    /// claim an agent left behind. Claiming a task the same agent holds changes nothing.
+    ///
+    /// Each agent runs in its own process with its own connection, so the check and the write happen
+    /// in one `BEGIN IMMEDIATE` transaction: it takes the file's write lock before reading, and a
+    /// second claim waits for the first to commit, then sees it.
+    pub fn claim_task(&self, id: String, agent: String, force: bool) -> Result<TaskItem, CoreError> {
+        let agent = normalize_agent(&agent)?;
+        let mut connection = self.connection();
+        let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let task = db::task(&transaction, &id)?;
+        let name = task_name(&transaction, &task);
+        if task.archived_at.is_some() {
+            return Err(CoreError::invalid(format!("{name} is archived. Restore it before claiming it.")));
+        }
+        if task.status == TaskStatus::Done {
+            return Err(CoreError::invalid(format!("{name} is done. Move it back to a lane before claiming it.")));
+        }
+        if task.agent_session.holds() && task.agent != agent && !force {
+            return Err(CoreError::invalid(format!(
+                "{name} is held by {} ({}). Pick another task, or pass force to take it over.",
+                task.agent,
+                task.agent_session.as_str()
+            )));
+        }
+        if task.agent == agent && task.agent_session == AgentSession::Working && task.status == TaskStatus::Doing {
+            return Ok(task);
+        }
+        set_agent(&transaction, &task, &agent, AgentSession::Working)?;
+        if task.status != TaskStatus::Doing {
+            let lane = db::first_lane_with_status(&transaction, &task.project_id, TaskStatus::Doing)?
+                .ok_or_else(|| CoreError::invalid(format!("{name}'s project has no In Progress lane.")))?;
+            move_task(&transaction, &id, &lane.id, 0)?;
+        }
+        let claimed = db::task(&transaction, &id)?;
+        transaction.commit()?;
+        Ok(claimed)
+    }
+
+    /// Hands the task back: its session becomes idle, so any agent can claim it, and `agent` stays to
+    /// show who had it last. With `agent`, only that agent's claim is released; without it (the app),
+    /// any claim is. The task stays in its lane. Releasing a task nobody holds changes nothing.
+    pub fn release_task(&self, id: String, agent: Option<String>) -> Result<TaskItem, CoreError> {
+        let agent = agent.filter(|agent| !agent.trim().is_empty()).map(|agent| normalize_agent(&agent)).transpose()?;
+        let mut connection = self.connection();
+        let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let task = db::task(&transaction, &id)?;
+        if !task.agent_session.holds() {
+            return Ok(task);
+        }
+        if let Some(agent) = &agent
+            && agent != &task.agent
+        {
+            return Err(CoreError::invalid(format!(
+                "{} is held by {}, not {agent}.",
+                task_name(&transaction, &task),
+                task.agent
+            )));
+        }
+        set_agent(&transaction, &task, &task.agent.clone(), AgentSession::Idle)?;
+        let released = db::task(&transaction, &id)?;
+        transaction.commit()?;
+        Ok(released)
+    }
+
+    /// Marks a held task blocked, or working again, keeping the agent that holds it.
+    pub fn set_agent_session(&self, id: String, session: AgentSession) -> Result<TaskItem, CoreError> {
+        if !session.holds() {
+            return Err(CoreError::invalid("Only working or blocked can be set; release a task to hand it back."));
+        }
+        let mut connection = self.connection();
+        let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let task = db::task(&transaction, &id)?;
+        if !task.agent_session.holds() {
+            return Err(CoreError::invalid(format!(
+                "No agent holds {}. Claim it first.",
+                task_name(&transaction, &task)
+            )));
+        }
+        if task.agent_session != session {
+            set_agent(&transaction, &task, &task.agent.clone(), session)?;
+        }
+        let saved = db::task(&transaction, &id)?;
+        transaction.commit()?;
+        Ok(saved)
     }
 
     /// The project's archived tasks, most recently archived first.
@@ -738,6 +832,32 @@ fn record_edits(connection: &Connection, saved: &TaskItem, edited: &TaskItem) ->
     Ok(())
 }
 
+/// How History shows who holds a task: `claude · working`.
+fn agent_value(agent: &str, session: AgentSession) -> String {
+    match (agent.is_empty(), session) {
+        (true, _) => String::new(),
+        (false, AgentSession::None) => agent.to_string(),
+        (false, session) => format!("{agent} · {}", session.as_str()),
+    }
+}
+
+/// Writes who holds the task and records the change in its history.
+fn set_agent(connection: &Connection, task: &TaskItem, agent: &str, session: AgentSession) -> Result<(), CoreError> {
+    if task.agent == agent && task.agent_session == session {
+        return Ok(());
+    }
+    db::set_task_agent(connection, &task.id, agent, session)?;
+    record(connection, &task.id, "agent", &agent_value(&task.agent, task.agent_session), &agent_value(agent, session))
+}
+
+/// The task's id as people see it, like `WEB-12`.
+fn task_name(connection: &Connection, task: &TaskItem) -> String {
+    match db::project(connection, &task.project_id) {
+        Ok(project) if !project.key.is_empty() => format!("{}-{}", project.key, task.number),
+        _ => format!("'{}'", task.title),
+    }
+}
+
 fn move_task(connection: &Connection, id: &str, lane_id: &str, index: u32) -> Result<TaskItem, CoreError> {
     let task = db::task(connection, id)?;
     let lane = db::lane(connection, lane_id)?;
@@ -754,6 +874,10 @@ fn move_task(connection: &Connection, id: &str, lane_id: &str, index: u32) -> Re
     if from != lane.id {
         let old = db::lane(connection, &from).map(|lane| lane.name).unwrap_or_default();
         record(connection, id, "status", &old, &lane.name)?;
+    }
+    // Done ends the claim: the agent stays as the one who did it.
+    if lane.status == TaskStatus::Done && moved.agent_session.holds() {
+        set_agent(connection, &moved, &moved.agent, AgentSession::None)?;
     }
     db::task(connection, id)
 }
@@ -1515,5 +1639,160 @@ mod tests {
         assert_eq!(titles(store.tasks(project.id.clone()).unwrap()), ["Old idea", "Keep"]);
         let fields: Vec<String> = store.task_history(task.id.clone()).unwrap().into_iter().map(|c| c.field).collect();
         assert_eq!(&fields[..2], ["restored", "archived"]);
+    }
+
+    #[test]
+    fn an_agent_claims_a_task_and_others_are_refused() {
+        let store = store();
+        let project = store.create_project("Website".into()).unwrap();
+        let todo = lane(&store, &project, TaskStatus::Todo);
+        let doing = lane(&store, &project, TaskStatus::Doing);
+        let task = store.create_task(todo.id.clone(), "Header".into(), false).unwrap();
+
+        let claimed = store.claim_task(task.id.clone(), " Claude ".into(), false).unwrap();
+        assert_eq!((claimed.agent.as_str(), claimed.agent_session), ("claude", AgentSession::Working));
+        assert_eq!((claimed.lane_id.clone(), claimed.status), (doing.id.clone(), TaskStatus::Doing));
+        // The same agent again changes nothing; another agent is refused and changes nothing.
+        assert_eq!(store.claim_task(task.id.clone(), "claude".into(), false).unwrap(), claimed);
+        let error = store.claim_task(task.id.clone(), "codex".into(), false).unwrap_err().to_string();
+        assert!(error.contains("held by claude (working)"), "{error}");
+        assert_eq!(db::task(&store.connection(), &task.id).unwrap(), claimed);
+
+        // Blocked still holds it; force takes it over.
+        store.set_agent_session(task.id.clone(), AgentSession::Blocked).unwrap();
+        assert!(store.claim_task(task.id.clone(), "codex".into(), false).is_err());
+        let forced = store.claim_task(task.id.clone(), "codex".into(), true).unwrap();
+        assert_eq!((forced.agent.as_str(), forced.agent_session), ("codex", AgentSession::Working));
+
+        let history: Vec<(String, String, String)> = store
+            .task_history(task.id.clone())
+            .unwrap()
+            .into_iter()
+            .filter(|change| change.field == "agent")
+            .map(|change| (change.field, change.old_value, change.new_value))
+            .collect();
+        assert_eq!(
+            history,
+            [
+                ("agent".into(), "claude · blocked".into(), "codex · working".into()),
+                ("agent".into(), "claude · working".into(), "claude · blocked".into()),
+                ("agent".into(), "".into(), "claude · working".into()),
+            ]
+        );
+    }
+
+    #[test]
+    fn claims_need_a_valid_name_and_an_open_task() {
+        let store = store();
+        let project = store.create_project("Website".into()).unwrap();
+        let todo = lane(&store, &project, TaskStatus::Todo);
+        let task = store.create_task(todo.id.clone(), "Header".into(), false).unwrap();
+        for bad in ["", "  ", "two words", "ação", &"x".repeat(33)] {
+            assert!(store.claim_task(task.id.clone(), bad.into(), false).is_err(), "{bad:?}");
+        }
+        assert!(store.claim_task("missing".into(), "claude".into(), false).is_err());
+        assert!(store.set_agent_session(task.id.clone(), AgentSession::Blocked).is_err());
+        assert!(store.set_agent_session(task.id.clone(), AgentSession::Idle).is_err());
+
+        store.set_task_status(task.id.clone(), TaskStatus::Done).unwrap();
+        let error = store.claim_task(task.id.clone(), "claude".into(), false).unwrap_err().to_string();
+        assert!(error.contains("is done"), "{error}");
+        store.set_task_status(task.id.clone(), TaskStatus::Todo).unwrap();
+        store.archive_task(task.id.clone()).unwrap();
+        let error = store.claim_task(task.id.clone(), "claude".into(), false).unwrap_err().to_string();
+        assert!(error.contains("is archived"), "{error}");
+    }
+
+    #[test]
+    fn releasing_done_and_archive_end_a_claim() {
+        let store = store();
+        let project = store.create_project("Website".into()).unwrap();
+        let todo = lane(&store, &project, TaskStatus::Todo);
+        let doing = lane(&store, &project, TaskStatus::Doing);
+        let task = store.create_task(todo.id.clone(), "Header".into(), false).unwrap();
+
+        // Releasing an unclaimed task changes nothing.
+        assert_eq!(store.release_task(task.id.clone(), None).unwrap(), task);
+        store.claim_task(task.id.clone(), "claude".into(), false).unwrap();
+        assert!(store.release_task(task.id.clone(), Some("codex".into())).is_err());
+        let released = store.release_task(task.id.clone(), Some("claude".into())).unwrap();
+        assert_eq!((released.agent.as_str(), released.agent_session), ("claude", AgentSession::Idle));
+        assert_eq!(released.lane_id, doing.id);
+        assert!(store.set_agent_session(task.id.clone(), AgentSession::Blocked).is_err());
+
+        // The app releases without naming the agent.
+        store.claim_task(task.id.clone(), "codex".into(), false).unwrap();
+        assert_eq!(store.release_task(task.id.clone(), None).unwrap().agent_session, AgentSession::Idle);
+
+        store.claim_task(task.id.clone(), "codex".into(), false).unwrap();
+        let done = store.set_task_status(task.id.clone(), TaskStatus::Done).unwrap();
+        assert_eq!((done.agent.as_str(), done.agent_session), ("codex", AgentSession::None));
+
+        store.set_task_status(task.id.clone(), TaskStatus::Todo).unwrap();
+        store.claim_task(task.id.clone(), "codex".into(), false).unwrap();
+        let archived = store.archive_task(task.id.clone()).unwrap();
+        assert_eq!((archived.agent.as_str(), archived.agent_session), ("codex", AgentSession::None));
+    }
+
+    #[test]
+    fn a_save_from_an_older_copy_keeps_the_claim() {
+        let store = store();
+        let project = store.create_project("Website".into()).unwrap();
+        let task = store.create_task(lane(&store, &project, TaskStatus::Todo).id, "Header".into(), false).unwrap();
+        // The app read the task, then an agent claimed it, then the app saves its copy.
+        let stale = store.tasks(project.id.clone()).unwrap().remove(0);
+        store.claim_task(task.id.clone(), "claude".into(), false).unwrap();
+        let saved = store.update_task(TaskItem { title: "Header bar".into(), ..stale }).unwrap();
+        assert_eq!((saved.agent.as_str(), saved.agent_session), ("claude", AgentSession::Working));
+        let stored = db::task(&store.connection(), &task.id).unwrap();
+        assert_eq!((stored.title.as_str(), stored.agent_session), ("Header bar", AgentSession::Working));
+    }
+
+    #[test]
+    fn claims_travel_in_the_export_file() {
+        let store = store();
+        let project = store.create_project("Website".into()).unwrap();
+        let task = store.create_task(lane(&store, &project, TaskStatus::Todo).id, "Header".into(), false).unwrap();
+        store.claim_task(task.id.clone(), "claude".into(), false).unwrap();
+        let exported = store.export_json().unwrap();
+
+        let copy = ProjectStore::open(IN_MEMORY.into()).unwrap();
+        copy.import_json(exported.clone(), ImportMode::Replace).unwrap();
+        let imported = copy.tasks(project.id.clone()).unwrap().remove(0);
+        assert_eq!((imported.agent.as_str(), imported.agent_session), ("claude", AgentSession::Working));
+        // Merging over a task that's already there takes the file's claim too.
+        copy.release_task(task.id.clone(), None).unwrap();
+        copy.import_json(exported, ImportMode::Merge).unwrap();
+        assert_eq!(copy.tasks(project.id.clone()).unwrap()[0].agent_session, AgentSession::Working);
+    }
+
+    #[test]
+    fn only_one_of_many_processes_wins_a_claim() {
+        let dir = std::env::temp_dir().join(format!("openboard-test-{}", db::new_id()));
+        let path = dir.join("store.sqlite").to_string_lossy().into_owned();
+        let task_id = {
+            let store = ProjectStore::open(path.clone()).unwrap();
+            let project = store.create_project("Website".into()).unwrap();
+            store.create_task(lane(&store, &project, TaskStatus::Todo).id, "Header".into(), false).unwrap().id
+        };
+        // Each agent is its own process with its own connection, so each thread opens its own store.
+        let barrier = Arc::new(std::sync::Barrier::new(8));
+        let threads: Vec<_> = (0..8)
+            .map(|n| {
+                let (path, task_id, barrier) = (path.clone(), task_id.clone(), barrier.clone());
+                std::thread::spawn(move || {
+                    let store = ProjectStore::open(path).unwrap();
+                    barrier.wait();
+                    store.claim_task(task_id, format!("agent-{n}"), false).is_ok()
+                })
+            })
+            .collect();
+        let winners = threads.into_iter().map(|thread| thread.join().unwrap()).filter(|won| *won).count();
+        assert_eq!(winners, 1);
+        let store = ProjectStore::open(path).unwrap();
+        let claims = store.task_history(task_id).unwrap().into_iter().filter(|c| c.field == "agent").count();
+        assert_eq!(claims, 1);
+        drop(store);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

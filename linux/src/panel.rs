@@ -2,7 +2,7 @@
 
 use gtk::prelude::*;
 use gtk4 as gtk;
-use openboard_core::{Lane, Module, TaskItem, TaskLabel};
+use openboard_core::{AgentSession, Lane, Module, TaskItem, TaskLabel};
 
 use crate::A;
 use crate::ui::{self, Glyph, Rgb};
@@ -39,6 +39,26 @@ fn prop(icon: &'static str, title: &str, value: &impl IsA<gtk::Widget>) -> gtk::
     label.set_hexpand(true);
     row.append(&label);
     row.append(value);
+    row
+}
+
+/// Who holds the item, and a button that hands it back. Agents claim; people only release.
+fn agent_value(app: &A, task: &TaskItem) -> gtk::Box {
+    let row = ui::hbox(8);
+    let state = match task.agent_session {
+        AgentSession::Working => " · Working",
+        AgentSession::Blocked => " · Blocked",
+        AgentSession::Idle => " · Idle",
+        AgentSession::None => "",
+    };
+    row.append(&ui::lbl(&format!("{}{state}", task.agent), "dim"));
+    if task.agent_session.holds() {
+        let (a, id) = (app.clone(), task.id.clone());
+        let tip = format!("Hand it back from {} so another agent can claim it", task.agent);
+        row.append(&ui::button(&gtk::Label::new(Some("Release")), "pill", &tip, move || {
+            a.act(a.store.release_task(id.clone(), None));
+        }));
+    }
     row
 }
 
@@ -282,6 +302,13 @@ pub fn build(app: &A) {
                 a.edit_task(&tid, |t| t.module_id = module);
             }),
         ));
+        if !task.agent.is_empty() {
+            body.append(&prop(
+                if task.agent_session.holds() { "spark" } else { "clock" },
+                "Agent",
+                &agent_value(app, &task),
+            ));
+        }
 
         let notes_title = ui::lbl("Notes", "strong small");
         notes_title.set_margin_top(8);
