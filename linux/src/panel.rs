@@ -74,7 +74,7 @@ fn agent_value(app: &A, task: &TaskItem) -> gtk::Box {
         let (a, id, agent) = (app.clone(), task.id.clone(), task.agent.clone());
         let tip = format!("Hand it back from {} so another agent can claim it", task.agent);
         row.append(&ui::button(&gtk::Label::new(Some("Release")), "pill", &tip, move || {
-            a.act(a.store.release_task(id.clone(), Some(agent.clone())));
+            a.act(a.store.release_task(id.clone(), Some(agent.clone()), None));
         }));
     }
     row

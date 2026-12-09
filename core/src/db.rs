@@ -20,6 +20,7 @@ const MIGRATIONS: &[Migration] = &[
     add_task_history,
     add_task_archive,
     add_task_agent,
+    add_task_agent_claim,
 ];
 
 pub(crate) const DEFAULT_LANES: [(&str, TaskStatus); 4] = [
@@ -37,7 +38,7 @@ const LANE_COLUMNS: &str = "id, project_id, name, status, sort_order";
 const TASK_COLUMNS: &str = "t.id, t.project_id, t.lane_id, t.title, t.notes, t.status, t.priority, t.due_date, \
      t.sort_order, t.created_at, t.completed_at, t.number, \
      (SELECT group_concat(tl.label_id, ',') FROM task_label tl WHERE tl.task_id = t.id), \
-     t.kind, t.cycle_id, t.module_id, t.archived_at, t.agent, t.agent_session";
+     t.kind, t.cycle_id, t.module_id, t.archived_at, t.agent, t.agent_session, t.agent_claim";
 
 pub(crate) fn prepare(conn: &Connection) -> Result<(), CoreError> {
     // The app and the `openboard` command can write at once; wait for the other instead of failing.
@@ -276,6 +277,12 @@ fn add_task_agent(conn: &Connection) -> Result<(), CoreError> {
         ALTER TABLE task ADD COLUMN agent_session TEXT NOT NULL DEFAULT '';
         ",
     )?;
+    Ok(())
+}
+
+/// The key of the claim that holds a task, so two sessions of one agent don't share a claim.
+fn add_task_agent_claim(conn: &Connection) -> Result<(), CoreError> {
+    conn.execute_batch("ALTER TABLE task ADD COLUMN agent_claim TEXT NOT NULL DEFAULT '';")?;
     Ok(())
 }
 
@@ -527,6 +534,7 @@ fn task_from_row(row: &Row) -> rusqlite::Result<TaskItem> {
         archived_at: row.get(16)?,
         agent: row.get(17)?,
         agent_session: row.get(18)?,
+        agent_claim: row.get(19)?,
     })
 }
 
@@ -913,9 +921,15 @@ pub(crate) fn upsert_task(conn: &Connection, task: &TaskItem) -> Result<(), Core
 /// Sets who holds a task. The agent fields change only here: `upsert_task` writes them for a new
 /// row and leaves them alone on an existing one, so a save from a copy read before a claim can't
 /// undo that claim.
-pub(crate) fn set_task_agent(conn: &Connection, id: &str, agent: &str, session: AgentSession) -> Result<(), CoreError> {
-    conn.prepare_cached("UPDATE task SET agent = ?2, agent_session = ?3 WHERE id = ?1")?
-        .execute(params![id, agent, session])?;
+pub(crate) fn set_task_agent(
+    conn: &Connection,
+    id: &str,
+    agent: &str,
+    session: AgentSession,
+    claim: &str,
+) -> Result<(), CoreError> {
+    conn.prepare_cached("UPDATE task SET agent = ?2, agent_session = ?3, agent_claim = ?4 WHERE id = ?1")?
+        .execute(params![id, agent, session, claim])?;
     Ok(())
 }
 

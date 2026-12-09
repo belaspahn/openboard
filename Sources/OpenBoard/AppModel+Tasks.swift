@@ -180,7 +180,7 @@ extension AppModel {
     /// Hands a task an agent holds back, so another agent can claim it. The app never claims.
     func releaseTask(_ task: TaskItem) {
         guard task.agentSession.holds else { return }
-        attempt { try store.releaseTask(id: task.id, agent: task.agent) }
+        attempt { try store.releaseTask(id: task.id, agent: task.agent, claim: nil) }
         reloadTasks()
     }
 

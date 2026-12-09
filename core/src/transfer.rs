@@ -176,7 +176,7 @@ pub(crate) fn import(connection: &mut Connection, json: &str, mode: ImportMode) 
     }
     // A lane the file retypes to Done can finish tasks only the store had: their claims end too.
     transaction.execute(
-        "UPDATE task SET agent_session = '' WHERE agent_session != '' AND (archived_at IS NOT NULL OR status = 'done' \
+        "UPDATE task SET agent_session = '', agent_claim = '' WHERE agent_session != '' AND (archived_at IS NOT NULL OR status = 'done' \
          OR lane_id IN (SELECT id FROM lane WHERE status = 'done'))",
         [],
     )?;
@@ -231,7 +231,7 @@ fn place_task(connection: &Connection, task: &TaskItem, number: i64, version: u3
     // Files before version 9 know nothing of agents: a task already in the store keeps its own.
     if !live_claim && version >= 9 {
         let (agent, session) = imported_claim(&placed);
-        db::set_task_agent(connection, &placed.id, &agent, session)?;
+        db::set_task_agent(connection, &placed.id, &agent, session, "")?;
     }
     let label_ids: Vec<String> = task
         .label_ids

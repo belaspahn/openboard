@@ -118,7 +118,8 @@ pub const TOOLS: &[Tool] = &[
                     "remove_labels": { "type": "array", "items": { "type": "string" } },
                     "module": { "type": "string", "description": "Module name, or empty to clear" },
                     "agent_session": { "type": "string", "enum": ["working", "blocked"], "description": "For an item you hold: blocked when you're stuck, working when you go on. Needs agent" },
-                    "agent": { "type": "string", "description": "Your agent name, with agent_session: refused if another agent holds the item" }
+                    "agent": { "type": "string", "description": "Your agent name, with agent_session" },
+                    "claim": { "type": "string", "description": "The claim key claim_task gave you, with agent_session: refused for another agent's claim or another session's" }
                 },
                 "required": ["id"]
             })
@@ -126,13 +127,14 @@ pub const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "claim_task",
-        description: "Claim a work item before working on it, so no other agent takes it: it moves to In Progress and holds your agent name. Refused while another agent holds it (working or blocked), unless force is true for a claim an agent left behind. The name is the claim, so use one no other running session uses (claude, claude-2). Claiming an item you hold sets it back to working in In Progress and is otherwise a no-op.",
+        description: "Claim a work item before working on it, so no other agent takes it: it moves to In Progress and holds your agent name. Refused while another agent holds it (working or blocked), unless force is true for a claim an agent left behind. Two sessions with the same name are kept apart: the answer's claim is a key for this session only. Keep it and pass it to release_task and to update_task with agent_session; passing it here again resumes your claim (back to working in In Progress), while a claim without it is refused like another agent's.",
         schema: || {
             json!({
                 "type": "object",
                 "properties": {
                     "id": { "type": "string", "description": "Task id, like WEB-12" },
-                    "agent": { "type": "string", "description": "Your agent name, like claude or codex; unique to this session (claude-2 for a second one)" },
+                    "agent": { "type": "string", "description": "Your agent name, like claude or codex" },
+                    "claim": { "type": "string", "description": "Your claim key from an earlier claim_task, to resume it; leave out for a new claim" },
                     "force": { "type": "boolean", "description": "Take it over from another agent" }
                 },
                 "required": ["id", "agent"]
@@ -147,9 +149,10 @@ pub const TOOLS: &[Tool] = &[
                 "type": "object",
                 "properties": {
                     "id": { "type": "string", "description": "Task id, like WEB-12" },
-                    "agent": { "type": "string", "description": "Your agent name: refused if another agent holds the item" }
+                    "agent": { "type": "string", "description": "Your agent name: refused if another agent holds the item" },
+                    "claim": { "type": "string", "description": "The claim key claim_task gave you: refused for another session's claim" }
                 },
-                "required": ["id", "agent"]
+                "required": ["id", "agent", "claim"]
             })
         },
     },
@@ -562,8 +565,11 @@ fn update_task(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
         }
     }
     let agent = args.name("agent")?;
-    if session.is_some() && agent.is_none() {
-        return Err(CoreError::invalid("agent_session needs agent: your agent name, which must hold the item."));
+    let claim = args.name("claim")?;
+    if session.is_some() && (agent.is_none() || claim.is_none()) {
+        return Err(CoreError::invalid(
+            "agent_session needs agent and claim: your agent name and the claim key claim_task gave you.",
+        ));
     }
 
     if task != saved {
@@ -577,7 +583,7 @@ fn update_task(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
         task = store.set_task_labels(task.id.clone(), labels)?;
     }
     if let Some(session) = session {
-        task = store.set_agent_session(task.id.clone(), session, agent)?;
+        task = store.set_agent_session(task.id.clone(), session, agent, claim)?;
     }
     if let Some(lane) = lane.filter(|lane| lane.id != task.lane_id) {
         task = store.move_task(task.id.clone(), lane.id, 0)?;
@@ -588,13 +594,17 @@ fn update_task(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
 fn claim_task(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
     let (context, task) = find_task(store, &args.required("id")?)?;
     let agent = args.name("agent")?.ok_or_else(|| CoreError::invalid("'agent' is required."))?;
-    let claimed = store.claim_task(task.id, agent, args.flag("force"))?;
-    Ok(context.task_json(&claimed, true))
+    let claimed = store.claim_task(task.id, agent, args.name("claim")?, args.flag("force"))?;
+    // The key goes only to the session that claimed: lists and get_task never show it.
+    let mut value = context.task_json(&claimed, true);
+    value["claim"] = json!(claimed.agent_claim);
+    Ok(value)
 }
 
 fn release_task(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
     let (context, task) = find_task(store, &args.required("id")?)?;
-    Ok(context.task_json(&store.release_task(task.id, args.name("agent")?)?, true))
+    let released = store.release_task(task.id, args.name("agent")?, args.name("claim")?)?;
+    Ok(context.task_json(&released, true))
 }
 
 fn parse_session(text: &str) -> Result<AgentSession, CoreError> {
@@ -811,12 +821,12 @@ pub fn parse_command(args: &[String]) -> Result<Command, CoreError> {
             "update_task"
         }
         "claim" => {
-            exactly(1, "claim <ID> --agent <NAME> [--force]")?;
+            exactly(1, "claim <ID> --agent <NAME> [--claim <KEY>] [--force]")?;
             options.insert("id".into(), json!(positional[0]));
             "claim_task"
         }
         "release" => {
-            exactly(1, "release <ID> [--agent <NAME>]")?;
+            exactly(1, "release <ID> [--agent <NAME> --claim <KEY>]")?;
             options.insert("id".into(), json!(positional[0]));
             "release_task"
         }
@@ -1014,7 +1024,10 @@ mod tests {
         run(&store, "create_task", json!({ "project": "WEB", "title": "Write copy" })).unwrap();
 
         let claimed = run(&store, "claim_task", json!({ "id": "WEB-1", "agent": "claude" })).unwrap();
+        let key = claimed["claim"].as_str().unwrap().to_string();
         assert_eq!((claimed["status"].as_str(), claimed["lane"].as_str()), (Some("doing"), Some("In Progress")));
+        // Only the claiming session gets the key.
+        assert!(run(&store, "get_task", json!({ "id": "WEB-1" })).unwrap().get("claim").is_none());
         assert_eq!((claimed["agent"].as_str(), claimed["agent_session"].as_str()), (Some("claude"), Some("working")));
 
         let error = run(&store, "claim_task", json!({ "id": "WEB-1", "agent": "codex" })).unwrap_err().to_string();
@@ -1030,20 +1043,31 @@ mod tests {
         let held = run(&store, "list_tasks", json!({ "project": "WEB", "agent_session": "blocked" })).unwrap();
         assert_eq!(held.as_array().unwrap().len(), 0);
 
-        let blocked =
-            run(&store, "update_task", json!({ "id": "WEB-1", "agent_session": "blocked", "agent": "claude" }))
-                .unwrap();
+        let blocked = run(
+            &store,
+            "update_task",
+            json!({ "id": "WEB-1", "agent_session": "blocked", "agent": "claude", "claim": key }),
+        )
+        .unwrap();
         assert_eq!(blocked["agent_session"], "blocked");
         let error =
             run(&store, "update_task", json!({ "id": "WEB-1", "agent_session": "working" })).unwrap_err().to_string();
         assert!(error.contains("needs agent"), "{error}");
-        let error = run(&store, "update_task", json!({ "id": "WEB-1", "agent_session": "working", "agent": "codex" }))
-            .unwrap_err()
-            .to_string();
+        let error = run(
+            &store,
+            "update_task",
+            json!({ "id": "WEB-1", "agent_session": "working", "agent": "codex", "claim": key }),
+        )
+        .unwrap_err()
+        .to_string();
         assert!(error.contains("held by claude, not codex"), "{error}");
         assert!(
-            run(&store, "update_task", json!({ "id": "WEB-2", "agent_session": "blocked", "agent": "claude" }))
-                .is_err()
+            run(
+                &store,
+                "update_task",
+                json!({ "id": "WEB-2", "agent_session": "blocked", "agent": "claude", "claim": key })
+            )
+            .is_err()
         );
         assert!(
             run(&store, "update_task", json!({ "id": "WEB-1", "agent_session": "idle", "agent": "claude" })).is_err()
@@ -1054,7 +1078,7 @@ mod tests {
 
         let error = run(&store, "release_task", json!({ "id": "WEB-1", "agent": "codex" })).unwrap_err().to_string();
         assert!(error.contains("held by claude, not codex"), "{error}");
-        let released = run(&store, "release_task", json!({ "id": "WEB-1", "agent": "claude" })).unwrap();
+        let released = run(&store, "release_task", json!({ "id": "WEB-1", "agent": "claude", "claim": key })).unwrap();
         assert_eq!(released["agent_session"], "idle");
         let taken = run(&store, "claim_task", json!({ "id": "WEB-1", "agent": "codex" })).unwrap();
         assert_eq!(taken["agent"], "codex");
@@ -1076,7 +1100,7 @@ mod tests {
     fn mcp_requires_the_agent_to_release() {
         let store = store();
         run(&store, "create_task", json!({ "project": "WEB", "title": "Fix header" })).unwrap();
-        run(&store, "claim_task", json!({ "id": "WEB-1", "agent": "claude" })).unwrap();
+        let claimed = run(&store, "claim_task", json!({ "id": "WEB-1", "agent": "claude" })).unwrap();
         let call = |args: Value| {
             let message = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call",
                 "params": { "name": "release_task", "arguments": args } });
@@ -1085,7 +1109,9 @@ mod tests {
         let refused = call(json!({ "id": "WEB-1" }));
         assert_eq!(refused["isError"], true);
         assert!(refused["content"][0]["text"].as_str().unwrap().contains("'agent' is required"), "{refused}");
-        assert_eq!(call(json!({ "id": "WEB-1", "agent": "claude" }))["isError"], false);
+        let refused = call(json!({ "id": "WEB-1", "agent": "claude" }));
+        assert!(refused["content"][0]["text"].as_str().unwrap().contains("'claim' is required"), "{refused}");
+        assert_eq!(call(json!({ "id": "WEB-1", "agent": "claude", "claim": claimed["claim"] }))["isError"], false);
     }
 
     #[test]

@@ -199,7 +199,7 @@ fn task_items(app: &A, task: &TaskItem) -> Vec<Item> {
         let (a, id, agent) = (app.clone(), task.id.clone(), task.agent.clone());
         items.push(ui::item(&format!("Release from {}", task.agent), move || {
             // Only the claim shown here: if another agent took it over since, nothing changes.
-            a.act(a.store.release_task(id.clone(), Some(agent.clone())));
+            a.act(a.store.release_task(id.clone(), Some(agent.clone()), None));
         }));
     }
     let (a, id) = (app.clone(), task.id.clone());

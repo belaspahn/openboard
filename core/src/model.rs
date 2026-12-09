@@ -246,6 +246,11 @@ pub struct TaskItem {
     /// change these two fields.
     #[serde(default)]
     pub agent_session: AgentSession,
+    /// The key of the claim that holds the task: one agent session's, so two sessions with the same
+    /// name don't share a claim. `claim_task` makes it and hands it to that session only; empty when
+    /// nothing holds the task. Never exported: a claim in a file is stale.
+    #[serde(default, skip_serializing)]
+    pub agent_claim: String,
 }
 
 /// One change to a task, for its history: which field, from what, to what, and when. Values are the
@@ -505,6 +510,24 @@ impl FromSql for AgentSession {
         let text = value.as_str()?;
         Self::parse(text).ok_or_else(|| FromSqlError::Other(format!("unknown agent session '{text}'").into()))
     }
+}
+
+/// Most characters a claim key may have.
+pub const MAX_CLAIM_KEY: usize = 64;
+
+/// A claim key as given back by an agent: 1 to `MAX_CLAIM_KEY` letters, digits, dots, dashes, or
+/// underscores, compared as given.
+pub(crate) fn normalize_claim_key(value: &str) -> Result<String, CoreError> {
+    let key = value.trim();
+    let valid = !key.is_empty()
+        && key.chars().count() <= MAX_CLAIM_KEY
+        && key.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'));
+    if !valid {
+        return Err(CoreError::invalid(format!(
+            "'{key}' is not a claim key: pass back the claim that claim_task returned."
+        )));
+    }
+    Ok(key.to_string())
 }
 
 /// An agent name in its stored form: trimmed and lowercase, 1 to `MAX_AGENT_NAME` letters, digits,
