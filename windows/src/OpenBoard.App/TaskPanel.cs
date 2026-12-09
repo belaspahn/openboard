@@ -292,10 +292,8 @@ public sealed class TaskPanel
         agent.Children.Add(Ui.Text(task.Agent + state, 13, null, Ui.TextSecondary).Id("panel-agent"));
         if (task.AgentSession.Holds())
         {
-            agent.Children.Add(Ui.Button("Release", () =>
-            {
-                if (Model.SelectedTask is { } current) Model.ReleaseTask(current);
-            }).Tip($"Hand it back from {task.Agent} so another agent can claim it").Id("panel-release-agent"));
+            // The task this row was drawn for, not whatever is selected by the time of the click.
+            agent.Children.Add(Ui.Button("Release", () => Model.ReleaseTask(task)).Tip($"Hand it back from {task.Agent} so another agent can claim it").Id("panel-release-agent"));
         }
     }
 

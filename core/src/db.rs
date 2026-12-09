@@ -46,20 +46,26 @@ pub(crate) fn prepare(conn: &Connection) -> Result<(), CoreError> {
     conn.execute_batch(
         "PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000; PRAGMA cache_size = -512;",
     )?;
-    let applied: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
-    let applied = usize::try_from(applied).unwrap_or(usize::MAX);
-    if applied > MIGRATIONS.len() {
-        return Err(CoreError::Storage {
-            message: format!("The data file was written by a newer OpenBoard (schema {applied})."),
-        });
-    }
-    for (index, migrate) in MIGRATIONS.iter().enumerate().skip(applied) {
+    // One migration per transaction, each reading the version inside it: the store opens its
+    // connection with BEGIN IMMEDIATE, so a second process opening the file at the same moment waits
+    // for the first one's migration and then sees it done, instead of running it again.
+    loop {
         let transaction = conn.unchecked_transaction()?;
+        let applied: i64 = transaction.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+        let applied = usize::try_from(applied).unwrap_or(usize::MAX);
+        if applied > MIGRATIONS.len() {
+            return Err(CoreError::Storage {
+                message: format!("The data file was written by a newer OpenBoard (schema {applied})."),
+            });
+        }
+        let Some(migrate) = MIGRATIONS.get(applied) else {
+            transaction.commit()?;
+            return Ok(());
+        };
         migrate(&transaction)?;
-        transaction.pragma_update(None, "user_version", index as i64 + 1)?;
+        transaction.pragma_update(None, "user_version", applied as i64 + 1)?;
         transaction.commit()?;
     }
-    Ok(())
 }
 
 fn create_projects_and_tasks(conn: &Connection) -> Result<(), CoreError> {

@@ -32,7 +32,7 @@ openboard add WEB "Title" [--notes …] [--status todo] [--priority high] [--typ
 openboard edit WEB-12 [--title …] [--notes …] [--append-notes …] [--status doing]
               [--priority …] [--type …] [--due 2026-12-01 | --no-due]
               [--label …]… [--add-label …] [--remove-label …] [--module … | --no-module]
-              [--agent-session blocked | working]
+              [--agent-session blocked | working --agent claude]
 openboard claim WEB-12 --agent claude [--force]     take it before you start: moves it to In Progress
 openboard release WEB-12 [--agent claude]           hand it back unfinished, for another agent
 openboard move WEB-12 "In Progress"                 same as edit --status
@@ -60,12 +60,14 @@ can undo in the app.
 
 When more than one agent works on a board, claim an item before you start, so no other agent takes
 it. `claim_task` with your agent name (`claude`, `codex`; letters, digits, `.`, `-`, `_`) moves the
-item to In Progress and marks it `working` for you; the board shows who holds it. If another agent
-holds it, the claim is refused with its name: pick another item. Set `agent_session` to `blocked`
-when you're stuck and keep the item, and back to `working` when you go on. When you finish, move it
-to `done`, which ends the claim; to stop without finishing, `release_task` it. `force` takes over an
-item another agent left behind; use it only when the user asks. To pick up where you left off, list
-your items with `agent` and `session`.
+item to In Progress and marks it `working` for you; the board shows who holds it. The name is the
+claim: if another session of the same agent may work on this board, use a name of your own
+(`claude-2`). If another agent holds the item, the claim is refused with its name: pick another
+item. Set `agent_session` to `blocked` (with your `agent`) when you're stuck and keep the item;
+claiming it again, or setting `working`, goes on. When you finish, move it to `done`, which ends the
+claim; to stop without finishing, `release_task` it with your `agent`. `force` takes over an item
+another agent left behind; use it only when the user asks. To pick up where you left off, list your
+items with `agent` and `session`.
 
 ## Good habits
 
@@ -110,7 +112,7 @@ Rust core plus a SwiftUI app, local SQLite data, no server, no Xcode project.
   - It draws with Cairo unless `GSK_RENDERER` is set (the numbers are in the README and beside the line in `main`). Below 1100 px wide (`State::compact`, half a screen when tiled) the sidebar gives way to an open task panel and Home stacks.
   - Check: `cd linux && cargo test && cargo clippy --all-targets`, then look at the window in light and dark with `OPENBOARD_STORE` on a copy in `/tmp`. `linux/install.sh` builds and installs for the user; in a release download it installs the binary beside it (`release.yml` packs it).
 - `samples/sample-data.json` is an export file with test data (5 projects, cycles, modules, labels). A Rust test imports it, so keep it in step with the export format.
-- Agent claims: a task's `agent` and `agent_session` (`working`, `blocked`, `idle`, or empty) change only through `claim_task`, `release_task`, and `set_agent_session` in `store.rs`, which run in a `BEGIN IMMEDIATE` transaction because every agent is its own process with its own connection; `upsert_task` leaves both columns alone on an existing row, so a save from an older copy can't undo a claim. Done and archive end a claim. The apps show who holds an item and can release it; they never claim.
+- Agent claims: a task's `agent` and `agent_session` (`working`, `blocked`, `idle`, or empty) change only through `claim_task`, `release_task`, and `set_agent_session` in `store.rs`, which take an expected owner and check it inside the transaction. Every agent is its own process with its own connection, so the store opens its connection with `BEGIN IMMEDIATE` as the default: a write transaction takes the file's write lock before it reads, and a store method reads what it changes inside its transaction. `upsert_task` leaves both columns alone on an existing row, so a save from an older copy can't undo a claim. Every path that finishes or archives a task (moves, lane retypes and deletes, archive) ends its claim through `end_claim_if_finished`. Import keeps a claim live in the store, brings a file's held claims in as `idle`, and drops invalid names. The apps show who holds an item and can release it (naming the agent they show); they never claim.
 - Lanes: every project has one Backlog lane plus board lanes typed To Do, In Progress, or Done. A task's status is always its lane's type; Rust keeps them in sync.
 - `site/` the website: one landing page (`index.html`, `styles.css`, `main.js`, and `theme.js`, a working copy of the theme editor that recolors a small window), plain HTML/CSS/JS with no build step, showing the app's light look. `site/shared/` holds `facts.js` (the numbers and links), `clips/` (videos), `shots/`, and `icons/`. Downloads link to `releases/latest/download/OpenBoard.dmg`.
 

@@ -1076,7 +1076,7 @@ public sealed class AppModel : INotifyPropertyChanged
     public void ReleaseTask(TaskItem task)
     {
         if (!task.AgentSession.Holds()) return;
-        Attempt(() => Store.ReleaseTask(task.Id));
+        Attempt(() => Store.ReleaseTask(task.Id, task.Agent));
         ReloadTasks();
     }
 

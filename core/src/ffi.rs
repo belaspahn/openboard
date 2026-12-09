@@ -208,7 +208,9 @@ fn dispatch(store: &ProjectStore, method: &str, args: &Value) -> Result<Result<V
         "restore_task" => to_json(store.restore_task(a.get("id")?)),
         "claim_task" => to_json(store.claim_task(a.get("id")?, a.get("agent")?, a.optional("force")?.unwrap_or(false))),
         "release_task" => to_json(store.release_task(a.get("id")?, a.optional("agent")?)),
-        "set_agent_session" => to_json(store.set_agent_session(a.get("id")?, a.get::<AgentSession>("session")?)),
+        "set_agent_session" => {
+            to_json(store.set_agent_session(a.get("id")?, a.get::<AgentSession>("session")?, a.optional("agent")?))
+        }
         "archived_tasks" => to_json(store.archived_tasks(a.get("project_id")?)),
         "task_history" => to_json(store.task_history(a.get("task_id")?)),
 

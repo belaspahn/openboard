@@ -165,6 +165,7 @@ public static class Names
         "labels" => "",
         "archived" => "",
         "restored" => "",
+        "agent" => "\uE945",
         _ => "",
     };
 }
