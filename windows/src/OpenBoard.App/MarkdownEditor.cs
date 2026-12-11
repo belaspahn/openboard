@@ -324,7 +324,7 @@ public sealed class MarkdownEditor
                 var range = document.GetRange(line.Start, line.Start + line.Length);
                 if (line.HangLength > 0)
                 {
-                    var markerWidth = HangingIndentPoints(line);
+                    var markerWidth = HangingIndentPoints(document, line);
                     if (line.IsQuote && !line.IsActive) range.ParagraphFormat.SetIndents(0, markerWidth, 0);
                     else range.ParagraphFormat.SetIndents(-markerWidth, markerWidth, 0);
                 }
@@ -477,10 +477,24 @@ public sealed class MarkdownEditor
         return content;
     }
 
-    private float HangingIndentPoints(MdLine line)
+    private float HangingIndentPoints(RichEditTextDocument document, MdLine line)
     {
+        var scale = (float)(BodySize / 14.0);
+        if (!line.IsActive && line.IsQuote) return 12f * scale;
+        var end = Math.Min(line.Start + line.HangLength, text.Length);
+        if (end > line.Start)
+        {
+            var startRange = document.GetRange(line.Start, line.Start);
+            var endRange = document.GetRange(end, end);
+            startRange.GetRect(PointOptions.ClientCoordinates, out var startRect, out _);
+            endRange.GetRect(PointOptions.ClientCoordinates, out var endRect, out _);
+            var measuredDips = endRect.X - startRect.X;
+            if (measuredDips > 1.0 && Math.Abs(endRect.Y - startRect.Y) < BodySize)
+            {
+                return (float)(measuredDips * 72.0 / 96.0);
+            }
+        }
         var prefix = text.Substring(line.Start, Math.Min(line.HangLength, text.Length - line.Start));
-        if (!line.IsActive && line.IsQuote) return 12f;
         float width = 0f;
         foreach (var ch in prefix)
         {
@@ -492,7 +506,7 @@ public sealed class MarkdownEditor
                 _ => 6.5f,
             };
         }
-        return Math.Max(width, 12f);
+        return Math.Max(width * scale, 12f * scale);
     }
 
     private void AddRuns(InlineCollection inlines, MdResult result, int from, int to)
