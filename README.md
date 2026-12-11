@@ -111,8 +111,7 @@ icon is chosen in Settings.
 Download `OpenBoard-windows-x64.zip` (or `-arm64`) from
 [Releases](https://github.com/igorsyrbu/openboard/releases), unzip it anywhere, and run
 `OpenBoard.exe`. It needs Windows 10 version 2004 or later (Windows 11 for Mica).
-The archive includes the .NET and Windows App SDK runtimes. The Rust library uses the
-[Microsoft Visual C++ v14 Redistributable](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist).
+The archive includes the .NET and Windows App SDK runtimes; no separate redistributable is needed.
 `bin\openboard.exe` is the agent command.
 Settings › General › “Add openboard to PATH” makes it available in every terminal. Data lives in
 `%APPDATA%\OpenBoard\OpenBoard.sqlite`, in the same format as the Mac app's.
