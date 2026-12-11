@@ -92,6 +92,14 @@ public static class ThemeEditor
         // 4. Bottom row: Arc wavy intensity slider + circular grain dial
         Action? syncIntensityVisual = null;
         Action? syncGrainVisual = null;
+        Action? syncThemeBrushes = null;
+
+        bool EditorIsDark() => draft.ThemeMode switch
+        {
+            ThemeMode.Light => false,
+            ThemeMode.Dark => true,
+            _ => Ui.IsDark,
+        };
 
         void ApplyMode()
         {
@@ -101,6 +109,7 @@ public static class ThemeEditor
                 ThemeMode.Dark => ElementTheme.Dark,
                 _ => ElementTheme.Default,
             };
+            syncThemeBrushes?.Invoke();
         }
 
         void Publish()
@@ -341,9 +350,13 @@ public static class ThemeEditor
         void RenderSwatches()
         {
             swatches.Children.Clear();
+            var dark = EditorIsDark();
+            var navInk = Ui.Solid(dark ? Ui.Argb(0xC5, 0xFF, 0xFF, 0xFF) : Ui.Argb(0x9E, 0, 0, 0));
+            var strokeInk = Ui.Solid(dark ? Ui.Argb(0x28, 0xFF, 0xFF, 0xFF) : Ui.Argb(0x24, 0, 0, 0));
+            var activeRing = Ui.Solid(dark ? Colors.White : Ui.Argb(0xE4, 0, 0, 0));
             var prev = new Button
             {
-                Content = Ui.Icon("", 10, Ui.TextSecondary),
+                Content = Ui.Icon("", 10, navInk),
                 Width = 18,
                 Height = 24,
                 Padding = new Thickness(0),
@@ -359,7 +372,7 @@ public static class ThemeEditor
 
             var next = new Button
             {
-                Content = Ui.Icon("", 10, Ui.TextSecondary),
+                Content = Ui.Icon("", 10, navInk),
                 Width = 18,
                 Height = 24,
                 Padding = new Thickness(0),
@@ -383,7 +396,7 @@ public static class ThemeEditor
                 Height = 20,
                 CornerRadius = new CornerRadius(10),
                 Background = fill ?? Ui.Transparent,
-                BorderBrush = chosen ? Ui.Solid(Colors.White) : Ui.CardStroke,
+                BorderBrush = chosen ? activeRing : strokeInk,
                 BorderThickness = new Thickness(chosen ? 2 : 1),
             };
             if (page == 2)
@@ -469,10 +482,14 @@ public static class ThemeEditor
         Canvas.SetTop(waveThumb, (waveHeight - 30) / 2);
         waveCanvas.Children.Add(waveThumb);
 
+        var tintLabel = Ui.Text($"Tint · {draft.ThemeIntensity}%", 11, null, Ui.TextSecondary);
+        tintLabel.HorizontalAlignment = HorizontalAlignment.Center;
+
         syncIntensityVisual = () =>
         {
             var fraction = Math.Clamp(draft.ThemeIntensity / 100.0, 0, 1);
             Canvas.SetLeft(waveThumb, 10 + fraction * (waveWidth - 20 - waveThumb.Width));
+            tintLabel.Text = draft.ThemeIntensity == 0 ? "Tint · Off" : $"Tint · {draft.ThemeIntensity}%";
         };
 
         var draggingWave = false;
@@ -541,6 +558,9 @@ public static class ThemeEditor
         };
         dialCanvas.Children.Add(dialTick);
 
+        var grainLabel = Ui.Text($"Grain · {draft.ThemeGrain}%", 11, null, Ui.TextSecondary);
+        grainLabel.HorizontalAlignment = HorizontalAlignment.Center;
+
         syncGrainVisual = () =>
         {
             var fraction = Math.Clamp(draft.ThemeGrain / 100.0, 0, 1);
@@ -551,6 +571,7 @@ public static class ThemeEditor
             dialTick.Y1 = cy + Math.Sin(angle) * 8;
             dialTick.X2 = cx + Math.Cos(angle) * 14;
             dialTick.Y2 = cy + Math.Sin(angle) * 14;
+            grainLabel.Text = draft.ThemeGrain == 0 ? "Grain" : $"Grain · {draft.ThemeGrain}%";
         };
 
         var draggingDial = false;
@@ -608,8 +629,33 @@ public static class ThemeEditor
             Child = Ui.Column(2, modes, field.Center(), stopControls),
         };
 
-        var bottomRow = Ui.Columns("*,auto", waveHost, dialHost);
+        var tintColumn = Ui.Column(3, waveHost, tintLabel);
+        var grainColumn = Ui.Column(3, dialHost.Center(), grainLabel);
+        var bottomRow = Ui.Columns("*,auto", tintColumn, grainColumn);
         bottomRow.ColumnSpacing = 10;
+
+        syncThemeBrushes = () =>
+        {
+            var dark = EditorIsDark();
+            var primary = Ui.Solid(dark ? Ui.Argb(0xFF, 0xFF, 0xFF, 0xFF) : Ui.Argb(0xE4, 0, 0, 0));
+            var secondary = Ui.Solid(dark ? Ui.Argb(0xC5, 0xFF, 0xFF, 0xFF) : Ui.Argb(0x9E, 0, 0, 0));
+            var tertiary = Ui.Solid(dark ? Ui.Argb(0x87, 0xFF, 0xFF, 0xFF) : Ui.Argb(0x68, 0, 0, 0));
+            var subtle = Ui.Solid(dark ? Ui.Argb(0x11, 0xFF, 0xFF, 0xFF) : Ui.Argb(0x0A, 0, 0, 0));
+            var stroke = Ui.Solid(dark ? Ui.Argb(0x22, 0xFF, 0xFF, 0xFF) : Ui.Argb(0x22, 0, 0, 0));
+
+            matrixCard.Background = subtle;
+            matrixCard.BorderBrush = stroke;
+            waveBg.Background = subtle;
+            waveBg.BorderBrush = stroke;
+            waveLine.Stroke = tertiary;
+            waveThumb.Background = dark ? Ui.Solid(Colors.White) : Ui.Solid(Ui.Argb(0xFF, 0x20, 0x20, 0x24));
+            waveThumb.BorderBrush = dark ? Ui.Solid(Ui.Argb(0x33, 0, 0, 0)) : Ui.Solid(Ui.Argb(0x33, 0xFF, 0xFF, 0xFF));
+            dialRing.Stroke = tertiary;
+            dialTick.Stroke = primary;
+            tintLabel.Foreground = secondary;
+            grainLabel.Foreground = secondary;
+            RenderSwatches();
+        };
 
         root.Children.Add(matrixCard);
         root.Children.Add(swatches);
