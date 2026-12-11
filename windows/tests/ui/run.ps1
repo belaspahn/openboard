@@ -362,6 +362,11 @@ foreach ($theme in @('light', 'dark')) {
                 Start-Sleep -Milliseconds 500
                 Shot "settings-$tab"
             }
+            Set-UiValue 'settings-search' 'backup'
+            Wait 'settings-result-automaticBackups'
+            Shot 'settings-search'
+            Invoke-Ui 'settings-result-automaticBackups'
+            Wait 'setting-backups'
             Invoke-Ui 'settings-tab-general'
         } finally {
             $script:appId = $script:main

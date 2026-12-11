@@ -215,6 +215,31 @@ public class AppIconTests
     }
 
     [Fact]
+    public void SettingsCatalogMatchesTitlesSectionsAndKeywords()
+    {
+        Assert.Empty(SettingEntry.Matching("   "));
+        var backups = SettingEntry.Matching("backup");
+        Assert.Contains(backups, entry => entry.Id == SettingKey.AutomaticBackups && entry.Pane == SettingsTab.Data);
+        Assert.Contains(backups, entry => entry.Id == SettingKey.LastBackupAt);
+
+        var titleFirst = SettingEntry.Matching("accent");
+        Assert.Equal(SettingKey.Accent, titleFirst[0].Id);
+
+        var byKeyword = SettingEntry.Matching("sqlite");
+        Assert.Contains(byKeyword, entry => entry.Id == SettingEntry.DataFile.Id);
+
+        var multiWord = SettingEntry.Matching("page corner");
+        Assert.Single(multiWord);
+        Assert.Equal(SettingKey.PageCornerRadius, multiWord[0].Id);
+        Assert.Equal("Appearance › Page frame", multiWord[0].Location);
+
+        var mcp = SettingEntry.Matching("wsl");
+        Assert.Contains(mcp, entry => entry.Id == SettingEntry.CopyMcpCommand.Id);
+
+        Assert.Equal(SettingEntry.All.Count, SettingEntry.All.Select(entry => entry.Id).Distinct().Count());
+    }
+
+    [Fact]
     public void BuildsWindowsAndWslMcpCommands()
     {
         Assert.Equal("/mnt/c/Users/Omar/OpenBoard/bin/openboard.exe",
