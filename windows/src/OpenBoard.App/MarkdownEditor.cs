@@ -322,12 +322,6 @@ public sealed class MarkdownEditor
             foreach (var line in result.Lines)
             {
                 var range = document.GetRange(line.Start, line.Start + line.Length);
-                if (line.HangLength > 0)
-                {
-                    var markerWidth = HangingIndentPoints(document, line);
-                    if (line.IsQuote && !line.IsActive) range.ParagraphFormat.SetIndents(0, markerWidth, 0);
-                    else range.ParagraphFormat.SetIndents(-markerWidth, markerWidth, 0);
-                }
                 if (line.HeadingLevel > 0)
                 {
                     range.CharacterFormat.Size = (float)MarkdownStyler.HeadingSizes[line.HeadingLevel - 1];
@@ -369,6 +363,7 @@ public sealed class MarkdownEditor
                 if (span.Link is not null) character.Underline = UnderlineType.Single;
             }
             document.ApplyDisplayUpdates();
+            ApplyHangingIndents(document, result.Lines);
         }
         finally
         {
@@ -477,21 +472,40 @@ public sealed class MarkdownEditor
         return content;
     }
 
+    private void ApplyHangingIndents(RichEditTextDocument document, IReadOnlyList<MdLine> lines)
+    {
+        foreach (var line in lines)
+        {
+            if (line.HangLength <= 0) continue;
+            var markerWidth = HangingIndentPoints(document, line);
+            var range = document.GetRange(line.Start, line.Start + line.Length);
+            if (line.IsQuote && !line.IsActive) range.ParagraphFormat.SetIndents(0, markerWidth, 0);
+            else range.ParagraphFormat.SetIndents(-markerWidth, markerWidth, 0);
+        }
+    }
+
     private float HangingIndentPoints(RichEditTextDocument document, MdLine line)
     {
         var scale = (float)(BodySize / 14.0);
         if (!line.IsActive && line.IsQuote) return 12f * scale;
         var end = Math.Min(line.Start + line.HangLength, text.Length);
-        if (end > line.Start)
+        if (editing && box.ActualWidth > 0 && end > line.Start)
         {
-            var startRange = document.GetRange(line.Start, line.Start);
-            var endRange = document.GetRange(end, end);
-            startRange.GetRect(PointOptions.ClientCoordinates, out var startRect, out _);
-            endRange.GetRect(PointOptions.ClientCoordinates, out var endRect, out _);
-            var measuredDips = endRect.X - startRect.X;
-            if (measuredDips > 1.0 && Math.Abs(endRect.Y - startRect.Y) < BodySize)
+            try
             {
-                return (float)(measuredDips * 72.0 / 96.0);
+                var startRange = document.GetRange(line.Start, line.Start);
+                var endRange = document.GetRange(end, end);
+                startRange.GetRect(PointOptions.ClientCoordinates, out var startRect, out _);
+                endRange.GetRect(PointOptions.ClientCoordinates, out var endRect, out _);
+                var measuredDips = endRect.X - startRect.X;
+                if (measuredDips > 1.0 && Math.Abs(endRect.Y - startRect.Y) < BodySize)
+                {
+                    return (float)(measuredDips * 72.0 / 96.0);
+                }
+            }
+            catch (System.Runtime.InteropServices.COMException)
+            {
+                // RichEditBox can throw before first layout; fall back to scaled character widths.
             }
         }
         var prefix = text.Substring(line.Start, Math.Min(line.HangLength, text.Length - line.Start));
