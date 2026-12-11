@@ -20,7 +20,11 @@ public sealed class TaskPanel
     private readonly ScrollViewer detailsScroll = new() { HorizontalScrollMode = ScrollMode.Disabled };
     private readonly ScrollViewer historyScroll = new() { HorizontalScrollMode = ScrollMode.Disabled };
     private readonly TextBlock breadcrumb = Ui.Caption("");
+    private readonly FontIcon breadcrumbChevron = Ui.Icon("", 9, Ui.TextTertiary);
     private readonly TextBlock identifier = Ui.Text("", 12, FontWeights.SemiBold, null).Id("panel-id");
+    private readonly TextBlock notesHeading = Ui.BodyStrong("Notes");
+    private readonly List<FontIcon> propertyIcons = new();
+    private readonly List<TextBlock> propertyLabels = new();
     private readonly TextBox title = new() { TextWrapping = TextWrapping.Wrap, FontSize = 17, FontWeight = FontWeights.SemiBold, PlaceholderText = "Title", AcceptsReturn = false };
     private readonly Button saveTitle;
     private readonly ComboBox status = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
@@ -140,7 +144,7 @@ public sealed class TaskPanel
         }, 11).Id("panel-copy-id");
 
         var head = Ui.Column(6,
-            Ui.Columns("*,auto", Ui.Row(6, breadcrumb, Ui.Icon("", 9, Ui.TextTertiary), identifier), copy),
+            Ui.Columns("*,auto", Ui.Row(6, breadcrumb, breadcrumbChevron, identifier), copy),
             Ui.Columns("*,auto", title, saveTitle));
         var properties = Ui.Column(6,
             Property("Status", "", status),
@@ -151,7 +155,7 @@ public sealed class TaskPanel
             Property("Module", "", module),
             agentRow = Property("Agent", "\uE945", agent));
         var notesGroup = Ui.Column(6,
-            Ui.Columns("*,auto", Ui.BodyStrong("Notes"), saveNotes),
+            Ui.Columns("*,auto", notesHeading, saveNotes),
             notes.Element);
         var details = Ui.Column(10, Group(head), Group(properties), Group(notesGroup), Group(dates));
         details.Padding = new Thickness(0, 10, 0, 16);
@@ -189,8 +193,23 @@ public sealed class TaskPanel
         BorderThickness = new Thickness(1),
     };
 
-    private static FrameworkElement Property(string name, string glyph, FrameworkElement control) =>
-        Ui.Columns("96,*", Ui.Row(8, Ui.Icon(glyph, 13, Ui.TextSecondary), Ui.Text(name, 13, null, Ui.TextSecondary)), control);
+    private FrameworkElement Property(string name, string glyph, FrameworkElement control)
+    {
+        var icon = Ui.Icon(glyph, 13, Ui.TextSecondary);
+        var label = Ui.Text(name, 13, null, Ui.TextSecondary);
+        propertyIcons.Add(icon);
+        propertyLabels.Add(label);
+        return Ui.Columns("96,*", Ui.Row(8, icon, label), control);
+    }
+
+    private void ApplyTheme()
+    {
+        PopulateStaticChoices();
+        breadcrumbChevron.Foreground = Ui.TextTertiary;
+        notesHeading.Foreground = Ui.TextPrimary;
+        foreach (var icon in propertyIcons) icon.Foreground = Ui.TextSecondary;
+        foreach (var label in propertyLabels) label.Foreground = Ui.TextSecondary;
+    }
 
     private void PopulateStaticChoices()
     {
@@ -226,7 +245,7 @@ public sealed class TaskPanel
         try
         {
             var themeChanged = renderedDark != Ui.IsDark;
-            if (themeChanged) PopulateStaticChoices();
+            if (themeChanged) ApplyTheme();
             foreach (var group in ((StackPanel)detailsScroll.Content).Children.OfType<Border>())
             {
                 group.Background = Ui.CardBackground;
