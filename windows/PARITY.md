@@ -192,6 +192,7 @@ macOS-only mechanisms are replaced by the Windows way of doing the same job; tho
 | 16.5 | Data | Data file path + Show in Explorer, daily automatic backups (14 kept), last backup, Show Backups, Back Up Now, Import, Export (Add `openboard` to PATH is under General) | C (backups), U |
 | 16.6 | Icon | Look light/dark, 10 styles | U |
 | 16.7 | Settings persisted; previous-name settings adopted; test runs use cleared settings and `APP_SET` | `%APPDATA%\OpenBoard\settings.json` | C |
+| 16.8 | Search settings (in Settings window and from ⌘K / Ctrl+K), jump and highlight | `SettingsCatalog` + sidebar search box + `Reveal` | C, U |
 
 ## 17. Menus and keyboard shortcuts
 
