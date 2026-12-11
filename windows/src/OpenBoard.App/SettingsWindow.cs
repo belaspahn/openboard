@@ -6,6 +6,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.Win32;
 using OpenBoard.Core;
+using Windows.ApplicationModel.DataTransfer;
 
 namespace OpenBoard.App;
 
@@ -218,6 +219,26 @@ public sealed class SettingsWindow : Window
         yield return Card("Add openboard to PATH",
             $"Lets agents and terminals run the openboard command and its MCP server (openboard mcp). Folder: {CommandPath.Folder}",
             path, "");
+        var copyWin = CopyMcpButton("Windows", () => McpCommand.Windows(CommandPath.Executable), "setting-copy-mcp-windows");
+        var copyWsl = CopyMcpButton("WSL", () => McpCommand.Wsl(CommandPath.Executable), "setting-copy-mcp-wsl");
+        yield return Card("Copy MCP command",
+            "Copies the command to connect Claude Code to OpenBoard's MCP server on Windows or from WSL.",
+            Ui.Row(8, copyWin, copyWsl), "");
+    }
+
+    private static Button CopyMcpButton(string label, Func<string> build, string id)
+    {
+        Button button = null!;
+        button = Ui.Button(label, async () =>
+        {
+            var package = new DataPackage();
+            package.SetText(build());
+            Clipboard.SetContent(package);
+            button.Content = Ui.Row(8, Ui.Icon("", 14), Ui.Text("Copied", 14));
+            await Task.Delay(1500);
+            button.Content = Ui.Row(8, Ui.Icon("", 14), Ui.Text(label, 14));
+        }, glyph: "").Id(id);
+        return button;
     }
 
     private IEnumerable<FrameworkElement> Appearance()
@@ -361,6 +382,7 @@ public static class Explorer
 public static partial class CommandPath
 {
     public static string Folder => Path.Combine(AppContext.BaseDirectory, "bin");
+    public static string Executable => Path.Combine(Folder, "openboard.exe");
 
     private static List<string> Entries()
     {

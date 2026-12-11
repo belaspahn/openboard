@@ -213,4 +213,19 @@ public class AppIconTests
             Assert.Equal(0, light[3]);
         }
     }
+
+    [Fact]
+    public void BuildsWindowsAndWslMcpCommands()
+    {
+        Assert.Equal("/mnt/c/Users/Omar/OpenBoard/bin/openboard.exe",
+            McpCommand.WslPath(@"C:\Users\Omar\OpenBoard\bin\openboard.exe"));
+        Assert.Equal("/mnt/d/tools/openboard.exe",
+            McpCommand.WslPath(@"D:\tools\openboard.exe"));
+        Assert.Equal("claude mcp add openboard -- \"C:\\Users\\Omar\\OpenBoard\\bin\\openboard.exe\" mcp",
+            McpCommand.Windows(@"C:\Users\Omar\OpenBoard\bin\openboard.exe"));
+        Assert.Equal("claude mcp add openboard -- /mnt/c/Users/Omar/OpenBoard/bin/openboard.exe mcp",
+            McpCommand.Wsl(@"C:\Users\Omar\OpenBoard\bin\openboard.exe"));
+        Assert.Equal("claude mcp add openboard -- \"/mnt/c/Program Files/OpenBoard/bin/openboard.exe\" mcp",
+            McpCommand.Wsl(@"C:\Program Files\OpenBoard\bin\openboard.exe"));
+    }
 }
