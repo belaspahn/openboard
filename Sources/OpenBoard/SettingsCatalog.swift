@@ -117,8 +117,8 @@ extension SettingEntry {
         id: SettingKey.themeTint, pane: .sidebar, title: "Project theme",
         keywords: "color colour tint gradient " + options(ThemeTint.self, \.title))
     static let swipeBetweenProjects = SettingEntry(
-        id: SettingKey.swipeBetweenProjects, pane: .sidebar, title: "Switch projects with a two-finger swipe",
-        keywords: "trackpad gesture space")
+        id: SettingKey.swipeBetweenProjects, pane: .sidebar, title: "Switch projects with a two-finger swipe or the mouse's back and forward buttons",
+        keywords: "trackpad gesture space mouse button back forward")
     static let sidebarShowsPlanning = SettingEntry(
         id: SettingKey.sidebarShowsPlanning, pane: .sidebar, title: "Show modules and labels",
         keywords: "planning hide")

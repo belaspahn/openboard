@@ -78,6 +78,7 @@ enum SnapshotRunner {
         model.isSearching = false
         model.dragging = nil
         await captureSwipe(model: model, window: window, output: output)
+        await checkMouseButtons(model: model)
         await checkNewProject(model: model, window: window, output: output)
         await checkSearch(model: model, window: window, output: output)
         model.defaults.set(WorkLayout.kanban.rawValue, forKey: SettingKey.workLayout)
@@ -744,6 +745,42 @@ enum SnapshotRunner {
                 capture(window, to: output.appending(path: "swipe-third-\(mode).png"))
             }
         }
+    }
+
+    /// Sends the mouse's back and forward buttons to the pager and logs where each press ends up.
+    private static func checkMouseButtons(model: AppModel) async {
+        guard model.projects.count > 2 else { return }
+        let ids = model.projects.map(\.id)
+        let key = SettingKey.swipeBetweenProjects
+        let saved = model.defaults.object(forKey: key)
+        func press(_ button: Int64, inside: Bool = true) {
+            guard let cg = CGEvent(mouseEventSource: nil, mouseType: .otherMouseDown, mouseCursorPosition: .zero, mouseButton: .center) else { return }
+            cg.setIntegerValueField(.mouseEventButtonNumber, value: button)
+            guard let sent = NSEvent(cgEvent: cg) else { return }
+            _ = model.pager.handle(sent, inside: inside, model: model)
+        }
+        func check(_ name: String, from start: Int, expect: Int, _ action: () -> Void) async {
+            model.destination = .project(ids[start])
+            try? await Task.sleep(for: .milliseconds(500))
+            action()
+            try? await Task.sleep(for: .milliseconds(700))
+            let got = model.spaceProject.flatMap { p in ids.firstIndex(of: p.id) }
+            log("MOUSE \(name): expected \(model.projects[expect].key), got \(got.map { model.projects[$0].key } ?? "-"), draft \(model.projectDraft != nil)")
+        }
+        let last = ids.count - 1
+        model.defaults.set(true, forKey: key)
+        await check("forward", from: 0, expect: 1) { press(4) }
+        await check("back", from: 1, expect: 0) { press(3) }
+        await check("back on first", from: 0, expect: 0) { press(3) }
+        await check("forward on last", from: last, expect: last) { press(4) }
+        await check("two quick forwards", from: 0, expect: 2) { press(4); press(4) }
+        await check("middle button", from: 1, expect: 1) { press(2) }
+        await check("pointer outside", from: 1, expect: 1) { press(4, inside: false) }
+        model.defaults.set(false, forKey: key)
+        await check("setting off", from: 1, expect: 1) { press(4) }
+        if let saved { model.defaults.set(saved, forKey: key) } else { model.defaults.removeObject(forKey: key) }
+        model.destination = .project(ids[0])
+        try? await Task.sleep(for: .milliseconds(500))
     }
 
     /// Drives drags through the board's drag controller and logs how far each landed card ends up from

@@ -34,8 +34,8 @@ then CPU and memory a minute after launch with the window open.
 - **Task panel** beside the board with Details and **History**: every change to a work item, one
   entry per change, what it was and what it became, with the time.
 - **Projects as spaces.** The sidebar shows one project at a time: Overview, Work items, Modules,
-  and Labels, then pins and folding sections. Swipe two fingers to the next project (⌥⌘→, ⌃1–⌃9)
-  and the window takes its colors.
+  and Labels, then pins and folding sections. Swipe two fingers, or press the mouse's back and
+  forward buttons, to change project (⌥⌘→, ⌃1–⌃9) and the window takes its colors.
 - **A theme per project**: up to three colors, a light or dark sidebar, transparency, and grain,
   with an SF Symbol or any emoji as its icon (⇧⌘T, ⌃⌘I).
 - **Home** (⌘0): what's overdue, due this week, and in progress across every project. Each
