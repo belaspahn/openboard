@@ -516,7 +516,7 @@ public static class ThemeEditor
 
         var dialTick = new Line
         {
-            Stroke = Ui.Solid(Colors.White),
+            Stroke = Ui.TextPrimary,
             StrokeThickness = 2.5,
             StrokeStartLineCap = PenLineCap.Round,
             StrokeEndLineCap = PenLineCap.Round,
