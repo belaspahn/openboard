@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.Win32;
 using OpenBoard.Core;
@@ -110,6 +111,14 @@ public sealed class SettingsWindow : Window
         root.Children.Add(navigation);
         root.Id("settings-window", "OpenBoard Settings");
         root.RequestedTheme = shell.Root.RequestedTheme;
+        var find = new KeyboardAccelerator { Key = VirtualKey.F, Modifiers = VirtualKeyModifiers.Control };
+        find.Invoked += (_, e) =>
+        {
+            e.Handled = true;
+            searchBox.Focus(FocusState.Programmatic);
+            searchBox.SelectAll();
+        };
+        root.KeyboardAccelerators.Add(find);
         Content = root;
         var current = Settings.Choice(SettingKey.SettingsTab, SettingsTab.General);
         navigation.SelectedItem = navigation.MenuItems.OfType<NavigationViewItem>().First(item => (SettingsTab)item.Tag == current);
@@ -249,6 +258,10 @@ public sealed class SettingsWindow : Window
     }
 
 
+    private Border Card(SettingEntry entry, string? description, UIElement? control, string? glyph = null,
+        bool enabled = true, bool stacked = false) =>
+        Card(entry.Title, description, control, glyph, enabled, stacked, entry.Id);
+
     private Border Card(string title, string? description, UIElement? control, string? glyph = null,
         bool enabled = true, bool stacked = false, string? settingId = null)
     {
@@ -325,9 +338,9 @@ public sealed class SettingsWindow : Window
 
     private IEnumerable<FrameworkElement> General()
     {
-        yield return Card("Open at launch", null, Choice(SettingKey.LaunchPage, LaunchPage.LastProject, value => value.Title(), "setting-launch-page"), "", settingId: SettingEntry.LaunchPage.Id);
-        yield return Card("Add new tasks to the", null, Choice(SettingKey.NewTaskPosition, NewTaskPosition.Bottom, value => value.Title(), "setting-new-task-position"), "", settingId: SettingEntry.NewTaskPosition.Id);
-        yield return Card("Ask before deleting tasks", null, Switch(SettingKey.ConfirmDeletes, "setting-confirm-deletes"), "", settingId: SettingEntry.ConfirmDeletes.Id);
+        yield return Card(SettingEntry.LaunchPage, null, Choice(SettingKey.LaunchPage, LaunchPage.LastProject, value => value.Title(), "setting-launch-page"), "");
+        yield return Card(SettingEntry.NewTaskPosition, null, Choice(SettingKey.NewTaskPosition, NewTaskPosition.Bottom, value => value.Title(), "setting-new-task-position"), "");
+        yield return Card(SettingEntry.ConfirmDeletes, null, Switch(SettingKey.ConfirmDeletes, "setting-confirm-deletes"), "");
         yield return Heading("Agents");
         var path = new ToggleSwitch { IsOn = CommandPath.IsInstalled(), OnContent = "On", OffContent = "Off", MinWidth = 0 }.Id("setting-command-path");
         path.Toggled += (_, _) =>
@@ -336,14 +349,14 @@ public sealed class SettingsWindow : Window
             if (!done) shell.ShowError("Your PATH could not be changed.");
             path.IsOn = CommandPath.IsInstalled();
         };
-        yield return Card("Add openboard to PATH",
+        yield return Card(SettingEntry.CommandPath,
             $"Lets agents and terminals run the openboard command and its MCP server (openboard mcp). Folder: {CommandPath.Folder}",
-            path, "", settingId: SettingEntry.CommandPath.Id);
+            path, "");
     }
 
     private IEnumerable<FrameworkElement> Appearance()
     {
-        yield return Card("App theme", "Light, dark, or the same as Windows.", Choice(SettingKey.Appearance, AppAppearance.System, value => value.Title(), "setting-appearance"), "", settingId: SettingEntry.Appearance.Id);
+        yield return Card(SettingEntry.Appearance, "Light, dark, or the same as Windows.", Choice(SettingKey.Appearance, AppAppearance.System, value => value.Title(), "setting-appearance"), "");
         var accents = new FlowPanel { Spacing = 6 };
         var current = Settings.Choice(SettingKey.Accent, AccentChoice.System);
         foreach (var choice in Enum.GetValues<AccentChoice>())
@@ -367,50 +380,50 @@ public sealed class SettingsWindow : Window
             };
             accents.Children.Add(button);
         }
-        yield return Card("Accent color", "Choose a color for buttons and selection highlights. The first swatch follows Windows.", accents, "", stacked: true, settingId: SettingEntry.Accent.Id);
-        yield return Card("Card density", null, Choice(SettingKey.Density, CardDensity.Comfortable, value => value.Title(), "setting-density"), "", settingId: SettingEntry.Density.Id);
-        yield return Card("Tinted search and menus", "Experimental appearance for the search palette and menus.", Switch(SettingKey.TintedOverlays, "setting-tinted-overlays"), "", settingId: SettingEntry.TintedOverlays.Id);
+        yield return Card(SettingEntry.Accent, "Choose a color for buttons and selection highlights. The first swatch follows Windows.", accents, "", stacked: true);
+        yield return Card(SettingEntry.Density, null, Choice(SettingKey.Density, CardDensity.Comfortable, value => value.Title(), "setting-density"), "");
+        yield return Card(SettingEntry.TintedOverlays, "Experimental appearance for the search palette and menus.", Switch(SettingKey.TintedOverlays, "setting-tinted-overlays"), "");
         yield return Heading("Page frame");
         var frame = Settings.Bool(SettingKey.PageFrame);
         var toggle = Switch(SettingKey.PageFrame, "setting-page-frame");
         toggle.Toggled += (_, _) => Render();
-        yield return Card("Frame around the page", "The page sits on a rounded card with the project's theme around it. Ctrl+Alt+F turns it on or off.", toggle, "", settingId: SettingEntry.PageFrame.Id);
-        yield return Card("Frame width", null, NumberSlider(SettingKey.PageFrameWidth, PageFrame.MinWidth, PageFrame.MaxWidth, "setting-frame-width", frame), enabled: frame, settingId: SettingEntry.PageFrameWidth.Id);
-        yield return Card("Page corners", null, NumberSlider(SettingKey.PageCornerRadius, PageFrame.MinCorner, PageFrame.MaxCorner, "setting-page-corners", frame), enabled: frame, settingId: SettingEntry.PageCornerRadius.Id);
-        yield return Card("In full screen", null, Choice(SettingKey.PageFrameInFullScreen, FullScreenFrame.Keep, value => value.Title(), "setting-frame-full-screen"), enabled: frame, settingId: SettingEntry.PageFrameInFullScreen.Id);
+        yield return Card(SettingEntry.PageFrame, "The page sits on a rounded card with the project's theme around it. Ctrl+Alt+F turns it on or off.", toggle, "");
+        yield return Card(SettingEntry.PageFrameWidth, null, NumberSlider(SettingKey.PageFrameWidth, PageFrame.MinWidth, PageFrame.MaxWidth, "setting-frame-width", frame), enabled: frame);
+        yield return Card(SettingEntry.PageCornerRadius, null, NumberSlider(SettingKey.PageCornerRadius, PageFrame.MinCorner, PageFrame.MaxCorner, "setting-page-corners", frame), enabled: frame);
+        yield return Card(SettingEntry.PageFrameInFullScreen, null, Choice(SettingKey.PageFrameInFullScreen, FullScreenFrame.Keep, value => value.Title(), "setting-frame-full-screen"), enabled: frame);
     }
 
     private IEnumerable<FrameworkElement> SidebarPage()
     {
-        yield return Card("Show the hidden sidebar when pointing at the left edge", null, Switch(SettingKey.SidebarAutoHides, "setting-sidebar-auto-hides"), "", settingId: SettingEntry.SidebarAutoHides.Id);
-        yield return Card("Project theme", "Where a project's colors show.", Choice(SettingKey.ThemeTint, ThemeTint.Window, value => value.Title(), "setting-theme-tint"), "", settingId: SettingEntry.ThemeTint.Id);
-        yield return Card("Switch projects with scrolling", "Hold Shift while scrolling, or swipe sideways over the sidebar on a precision touchpad.", Switch(SettingKey.SwipeBetweenProjects, "setting-swipe"), "", settingId: SettingEntry.SwipeBetweenProjects.Id);
-        yield return Card("Show modules and labels", null, Switch(SettingKey.SidebarShowsPlanning, "setting-sidebar-planning"), "", settingId: SettingEntry.SidebarShowsPlanning.Id);
+        yield return Card(SettingEntry.SidebarAutoHides, null, Switch(SettingKey.SidebarAutoHides, "setting-sidebar-auto-hides"), "");
+        yield return Card(SettingEntry.ThemeTint, "Where a project's colors show.", Choice(SettingKey.ThemeTint, ThemeTint.Window, value => value.Title(), "setting-theme-tint"), "");
+        yield return Card(SettingEntry.SwipeBetweenProjects, "Hold Shift while scrolling, or swipe sideways over the sidebar on a precision touchpad.", Switch(SettingKey.SwipeBetweenProjects, "setting-swipe"), "");
+        yield return Card(SettingEntry.SidebarShowsPlanning, null, Switch(SettingKey.SidebarShowsPlanning, "setting-sidebar-planning"), "");
         yield return Footnote("Each project has its own color, gradient, intensity, and grain in Project Settings. Pin tasks and modules to a project's page from their menus, and click a section title to fold it. Click a project's dot at the bottom of the sidebar, press Ctrl+Alt+← or Ctrl+Alt+→, or Alt+1 to Alt+9 to switch.");
     }
 
     private IEnumerable<FrameworkElement> Board()
     {
-        yield return Card("Cards", "Acrylic cards let the project's theme show through the board.", Choice(SettingKey.CardStyle, CardStyle.Glass, value => value.Title(), "setting-card-style"), "", settingId: SettingEntry.CardStyle.Id);
+        yield return Card(SettingEntry.CardStyle, "Acrylic cards let the project's theme show through the board.", Choice(SettingKey.CardStyle, CardStyle.Glass, value => value.Title(), "setting-card-style"), "");
         yield return Heading("Show on cards");
-        yield return Card("Type and ID", null, Switch(SettingKey.ShowTaskId, "setting-show-id"), settingId: SettingEntry.ShowTaskId.Id);
-        yield return Card("Priority", null, Switch(SettingKey.ShowPriority, "setting-show-priority"), settingId: SettingEntry.ShowPriority.Id);
-        yield return Card("Labels", null, Switch(SettingKey.ShowLabels, "setting-show-labels"), settingId: SettingEntry.ShowLabels.Id);
-        yield return Card("Due date", null, Switch(SettingKey.ShowDueDate, "setting-show-due"), settingId: SettingEntry.ShowDueDate.Id);
-        yield return Card("Module", null, Switch(SettingKey.ShowModule, "setting-show-module"), settingId: SettingEntry.ShowModule.Id);
+        yield return Card(SettingEntry.ShowTaskId, null, Switch(SettingKey.ShowTaskId, "setting-show-id"));
+        yield return Card(SettingEntry.ShowPriority, null, Switch(SettingKey.ShowPriority, "setting-show-priority"));
+        yield return Card(SettingEntry.ShowLabels, null, Switch(SettingKey.ShowLabels, "setting-show-labels"));
+        yield return Card(SettingEntry.ShowDueDate, null, Switch(SettingKey.ShowDueDate, "setting-show-due"));
+        yield return Card(SettingEntry.ShowModule, null, Switch(SettingKey.ShowModule, "setting-show-module"));
         yield return Heading("Lanes");
-        yield return Card("Show the Backlog as the first Kanban column", null, Switch(SettingKey.ShowBacklogColumn, "setting-show-backlog"), settingId: SettingEntry.ShowBacklogColumn.Id);
-        yield return Card("Done lanes show", "Older finished tasks stay in your data and in exports; they are only hidden from the board.",
-            Choice(SettingKey.DoneWindow, DoneWindow.Month, value => value.Title(), "setting-done-window"), settingId: SettingEntry.DoneWindow.Id);
+        yield return Card(SettingEntry.ShowBacklogColumn, null, Switch(SettingKey.ShowBacklogColumn, "setting-show-backlog"));
+        yield return Card(SettingEntry.DoneWindow, "Older finished tasks stay in your data and in exports; they are only hidden from the board.",
+            Choice(SettingKey.DoneWindow, DoneWindow.Month, value => value.Title(), "setting-done-window"));
     }
 
     private IEnumerable<FrameworkElement> Data()
     {
         var reveal = Ui.Button("Show in File Explorer", () => Explorer.Select(Model.StorePath)).Id("setting-show-data");
-        yield return Card("Data file", Model.StorePath, reveal, "", settingId: SettingEntry.DataFile.Id);
+        yield return Card(SettingEntry.DataFile, Model.StorePath, reveal, "");
         yield return Heading("Backups");
-        yield return Card("Back up automatically every day", $"Backups are JSON exports kept next to your data. The newest {Backups.Kept} are kept.",
-            Switch(SettingKey.AutomaticBackups, "setting-backups"), "", settingId: SettingEntry.AutomaticBackups.Id);
+        yield return Card(SettingEntry.AutomaticBackups, $"Backups are JSON exports kept next to your data. The newest {Backups.Kept} are kept.",
+            Switch(SettingKey.AutomaticBackups, "setting-backups"), "");
         var last = Backups.LastBackup(Settings) is { } when ? when.ToString("g", CultureInfo.CurrentCulture) : "Never";
         var show = Ui.Button("Show Backups", () =>
         {
@@ -422,11 +435,11 @@ public sealed class SettingsWindow : Window
         {
             if (Backups.BackUp(Model)) Render();
         }, accent: true).Id("setting-back-up-now");
-        yield return Card("Last backup", last, Ui.Row(8, show, now), settingId: SettingEntry.LastBackup.Id);
+        yield return Card(SettingEntry.LastBackup, last, Ui.Row(8, show, now));
         yield return Heading("Move your data");
         var import = Ui.Button("Import…", () => _ = DataTransfer.Import(shell, this)).Id("setting-import");
         var export = Ui.Button("Export…", () => _ = DataTransfer.Export(shell, this)).Id("setting-export");
-        yield return Card("Import or export", "Move your data to another computer or keep a copy anywhere. The file is the same JSON the Mac app reads.", Ui.Row(8, import, export), "", settingId: SettingEntry.Transfer.Id);
+        yield return Card(SettingEntry.Transfer, "Move your data to another computer or keep a copy anywhere. The file is the same JSON the Mac app reads.", Ui.Row(8, import, export), "");
     }
 
     private IEnumerable<FrameworkElement> IconPage()
@@ -434,7 +447,7 @@ public sealed class SettingsWindow : Window
         var look = Settings.Choice(SettingKey.AppIconLook, AppIconLook.Light);
         var lookBox = Choice(SettingKey.AppIconLook, AppIconLook.Light, value => value.Title(), "setting-icon-look");
         lookBox.SelectionChanged += (_, _) => DispatcherQueue.TryEnqueue(Render);
-        yield return Card("Look", "A white or a black tile. It keeps its look in light and dark mode.", lookBox, "", settingId: SettingEntry.AppIconLook.Id);
+        yield return Card(SettingEntry.AppIconLook, "A white or a black tile. It keeps its look in light and dark mode.", lookBox, "");
         var chosen = Settings.Choice(SettingKey.AppIcon, AppIconStyle.Columns);
         var grid = new VariableSizedWrapGrid { Orientation = Orientation.Horizontal, ItemWidth = 104, ItemHeight = 108 };
         foreach (var style in Enum.GetValues<AppIconStyle>())
