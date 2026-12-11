@@ -93,7 +93,7 @@ macOS-only mechanisms are replaced by the Windows way of doing the same job; tho
 |---|---|---|---|
 | 7.1 | Breadcrumb: icon (click: icon picker), name (double-click rename), tab | Same | U |
 | 7.2 | Overview: header, stats (Open/In progress/Overdue/Done), progress bar by status, Due soon, Recently completed, Labels and Modules progress | Same | U |
-| 7.3 | Board: Layout (Kanban/List), Filters (type, priority, labels, module, clear), Display (card fields, backlog column, density, done window), Add work item | Same | U |
+| 7.3 | Board: Layout (Kanban/List), split Filters (type, priority, labels, module, per-filter clear), Display (card fields, backlog column, density, done window), Add work item | Same | U |
 | 7.4 | Module scope chip with clear | Same | U |
 | 7.5 | Modules tab: cards with progress, menu Edit/Delete/Pin, New Module, empty state | Same | U |
 | 7.6 | Labels tab: cards with progress, View on Board, empty state | Same | U |

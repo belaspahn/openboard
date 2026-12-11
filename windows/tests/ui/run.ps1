@@ -282,7 +282,7 @@ foreach ($theme in @('light', 'dark')) {
     }
 
     Step 'filter by priority' {
-        Invoke-Ui 'filter-menu'
+        Invoke-Ui 'filter-priority'
         Start-Sleep -Milliseconds 400
         Shot 'filter-menu' -Screen
         Invoke-Ui 'filter-priority-urgent'
@@ -293,8 +293,8 @@ foreach ($theme in @('light', 'dark')) {
         Wait 'card-WEB-6'
         Keys 'esc'
         Shot 'board-filtered'
-        Invoke-Ui 'filter-menu'
-        Invoke-Ui 'filter-clear'
+        Invoke-Ui 'filter-priority'
+        Invoke-Ui 'filter-priority-clear'
         Keys 'esc'
         Wait 'card-WEB-5'
     }
