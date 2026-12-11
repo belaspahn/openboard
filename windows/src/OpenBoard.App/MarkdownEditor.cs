@@ -317,10 +317,17 @@ public sealed class MarkdownEditor
             format.ForegroundColor = Ui.TextPrimaryColor;
             format.BackgroundColor = Microsoft.UI.Colors.Transparent;
             all.ParagraphFormat.SpaceAfter = 2;
+            all.ParagraphFormat.SetIndents(0, 0, 0);
             var codeBackground = Ui.IsDark ? Ui.Argb(0x22, 0xFF, 0xFF, 0xFF) : Ui.Argb(0x10, 0, 0, 0);
             foreach (var line in result.Lines)
             {
                 var range = document.GetRange(line.Start, line.Start + line.Length);
+                if (line.HangLength > 0)
+                {
+                    var markerWidth = HangingIndentPoints(line);
+                    if (line.IsQuote && !line.IsActive) range.ParagraphFormat.SetIndents(0, markerWidth, 0);
+                    else range.ParagraphFormat.SetIndents(-markerWidth, markerWidth, 0);
+                }
                 if (line.HeadingLevel > 0)
                 {
                     range.CharacterFormat.Size = (float)MarkdownStyler.HeadingSizes[line.HeadingLevel - 1];
@@ -414,7 +421,7 @@ public sealed class MarkdownEditor
             block.FontWeight = FontWeights.SemiBold;
             block.Margin = new Thickness(0, line.Start == 0 ? 0 : 6, 0, 2);
         }
-        var from = line.Start + (line.Symbol != MdSymbol.None ? line.SymbolLength : 0);
+        var from = line.Start + (line.Symbol != MdSymbol.None ? line.SymbolLength : line.IsNumbered ? line.HangLength : 0);
         AddRuns(block.Inlines, result, from, line.Start + line.Length);
         if (line.Length == 0) block.Text = " ";
         if (line.Symbol == MdSymbol.Checked) block.Foreground = Ui.TextSecondary;
@@ -424,6 +431,13 @@ public sealed class MarkdownEditor
         {
             var indent = text.Substring(line.Start, line.Length).TakeWhile(char.IsWhiteSpace).Count();
             content = Ui.Columns("auto,*", Ui.Text("•", BodySize, FontWeights.Bold, Ui.TextSecondary).Align(HorizontalAlignment.Left, VerticalAlignment.Top).Margin(indent * 6 + 4, 0, 10, 0), block);
+        }
+        else if (line.IsNumbered)
+        {
+            var rawPrefix = text.Substring(line.Start, line.HangLength);
+            var indent = rawPrefix.TakeWhile(char.IsWhiteSpace).Count();
+            var marker = rawPrefix.Trim();
+            content = Ui.Columns("auto,*", Ui.Text(marker, BodySize, null, Ui.TextSecondary).Align(HorizontalAlignment.Left, VerticalAlignment.Top).Margin(indent * 6, 0, 6, 0), block);
         }
         else if (line.Symbol is MdSymbol.Unchecked or MdSymbol.Checked)
         {
@@ -461,6 +475,24 @@ public sealed class MarkdownEditor
             };
         }
         return content;
+    }
+
+    private float HangingIndentPoints(MdLine line)
+    {
+        var prefix = text.Substring(line.Start, Math.Min(line.HangLength, text.Length - line.Start));
+        if (!line.IsActive && line.IsQuote) return 12f;
+        float width = 0f;
+        foreach (var ch in prefix)
+        {
+            width += ch switch
+            {
+                '\t' => 14f,
+                ' ' => 3.5f,
+                '.' or ')' or '-' or '*' or '+' or '[' or ']' => 4.5f,
+                _ => 6.5f,
+            };
+        }
+        return Math.Max(width, 12f);
     }
 
     private void AddRuns(InlineCollection inlines, MdResult result, int from, int to)
