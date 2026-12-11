@@ -410,6 +410,10 @@ public static class ThemeEditor
             Width = waveWidth,
             Height = waveHeight,
             Background = Ui.Transparent,
+        };
+        var waveHost = new ContentControl
+        {
+            Content = waveCanvas,
             IsTabStop = true,
             UseSystemFocusVisuals = true,
         }.Tip("Tint intensity").Id("theme-intensity", "Tint intensity");
@@ -485,7 +489,7 @@ public static class ThemeEditor
             waveCanvas.ReleasePointerCapture(e.Pointer);
         };
         waveCanvas.PointerCaptureLost += (_, _) => draggingWave = false;
-        waveCanvas.KeyDown += (_, e) =>
+        waveHost.KeyDown += (_, e) =>
         {
             if (e.Key == VirtualKey.Left) { SetIntensity(draft.ThemeIntensity - 5); e.Handled = true; }
             else if (e.Key == VirtualKey.Right) { SetIntensity(draft.ThemeIntensity + 5); e.Handled = true; }
@@ -498,6 +502,10 @@ public static class ThemeEditor
             Width = dialSize,
             Height = dialSize,
             Background = Ui.Transparent,
+        };
+        var dialHost = new ContentControl
+        {
+            Content = dialCanvas,
             IsTabStop = true,
             UseSystemFocusVisuals = true,
         }.Tip("Grain texture").Id("theme-grain", "Grain texture");
@@ -565,7 +573,7 @@ public static class ThemeEditor
             SetGrain(draft.ThemeGrain + (delta > 0 ? 10 : -10));
             e.Handled = true;
         };
-        dialCanvas.KeyDown += (_, e) =>
+        dialHost.KeyDown += (_, e) =>
         {
             if (e.Key is VirtualKey.Left or VirtualKey.Down) { SetGrain(draft.ThemeGrain - 5); e.Handled = true; }
             else if (e.Key is VirtualKey.Right or VirtualKey.Up) { SetGrain(draft.ThemeGrain + 5); e.Handled = true; }
@@ -591,7 +599,7 @@ public static class ThemeEditor
             Child = Ui.Column(2, modes, field.Center(), stopControls),
         };
 
-        var bottomRow = Ui.Columns("*,auto", waveCanvas, dialCanvas);
+        var bottomRow = Ui.Columns("*,auto", waveHost, dialHost);
         bottomRow.ColumnSpacing = 10;
 
         root.Children.Add(matrixCard);
