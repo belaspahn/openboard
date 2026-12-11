@@ -51,7 +51,8 @@ then CPU and memory a minute after launch with the window open.
 - **Settings**: light, dark, or system; accent color; card density and what cards show; ten app
   icons in black and white.
 - **Agents**: the `openboard` command and its MCP server let Claude, Codex, or any agent list,
-  add, edit, move, and archive work items. The app shows each change within a second. See
+  add, edit, move, and archive work items, and claim one so two agents never take the same item;
+  cards show which agent holds it. The app shows each change within a second. See
   [AGENTS.md](AGENTS.md).
 - **Keyboard first**: every action has a menu item and a shortcut.
 
@@ -154,6 +155,7 @@ command and `mcp` as its only argument. It uses the same local database as the a
 ```bash
 openboard help                                  # the guide, for people and agents
 openboard add WEB "Fix the footer links" --label Bug
+openboard claim WEB-12 --agent claude              # no other agent can take it now
 claude mcp add openboard -- openboard mcp       # or any MCP client
 ```
 
