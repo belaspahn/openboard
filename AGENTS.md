@@ -66,6 +66,13 @@ can undo in the app.
 on Linux, and `%APPDATA%\OpenBoard\OpenBoard.sqlite` on Windows. Pass `--store <path>` or set
 `OPENBOARD_STORE` to use another file, for example a copy in `/tmp` for trying things out.
 
+### WSL
+
+Do not install the Linux `openboard` binary inside WSL when using the Windows app: it uses a
+separate store in `~/.local/share/OpenBoard/`, and SQLite WAL mode is not safe across `/mnt/c/...`.
+Instead, invoke the Windows `bin\openboard.exe` directly via WSL interop (for example,
+`claude mcp add openboard -- /mnt/c/path/to/OpenBoard/bin/openboard.exe mcp`).
+
 <!-- The app's built-in guide (`openboard help`, the MCP server's instructions) ends above this line. -->
 
 # Working on OpenBoard's code
