@@ -73,7 +73,7 @@ macOS-only mechanisms are replaced by the Windows way of doing the same job; tho
 | # | Feature | Windows | Check |
 |---|---|---|---|
 | 5.1 | Mode: Auto / Light / Dark | Same | U |
-| 5.2 | Color field (hue wheel × saturation), up to 3 handles, first drags the rest | Hue and saturation field with three gradient stops, a live preview, and hex entry | U |
+| 5.2 | Color field (hue wheel × saturation), up to 3 handles, first drags the rest | Arc-style dot-matrix color field with up to three draggable handles | U |
 | 5.3 | + / − colors | Same | U |
 | 5.4 | Swatch pages Vivid / Pastel / Neutral, "No color" | Same | U |
 | 5.5 | Intensity wave slider, grain dial | Same | U |

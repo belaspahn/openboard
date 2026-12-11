@@ -53,7 +53,16 @@ public static class ThemeEditor
 
         var center = new Windows.Foundation.Point(FieldWidth / 2, FieldHeight / 2);
         var radius = Math.Min(FieldWidth, FieldHeight) / 2 - 14;
-        dotMatrix.Source = DotMatrixField(radius);
+        var initialScale = shell.Content?.XamlRoot?.RasterizationScale ?? 1.0;
+        dotMatrix.Source = DotMatrixField(radius, initialScale);
+        root.Loaded += (_, _) =>
+        {
+            if (root.XamlRoot is { } xamlRoot)
+            {
+                dotMatrix.Source = DotMatrixField(radius, xamlRoot.RasterizationScale);
+                xamlRoot.Changed += (_, _) => dotMatrix.Source = DotMatrixField(radius, xamlRoot.RasterizationScale);
+            }
+        };
 
         var removeButton = new Button
         {
@@ -609,22 +618,26 @@ public static class ThemeEditor
         return root;
     }
 
-    private static WriteableBitmap? cachedMatrix;
+    private static readonly Dictionary<int, WriteableBitmap> CachedMatrices = new();
 
-    private static WriteableBitmap DotMatrixField(double radius)
+    private static WriteableBitmap DotMatrixField(double radius, double scale)
     {
-        if (cachedMatrix is not null) return cachedMatrix;
-        var width = (int)FieldWidth;
-        var height = (int)FieldHeight;
+        var clamped = Math.Clamp(scale, 1.0, 4.0);
+        var key = (int)Math.Round(clamped * 100);
+        if (CachedMatrices.TryGetValue(key, out var cached)) return cached;
+
+        var width = Math.Max(1, (int)Math.Round(FieldWidth * clamped));
+        var height = Math.Max(1, (int)Math.Round(FieldHeight * clamped));
         var pixels = new byte[width * height * 4];
         const int step = 14;
-        const double dotRadius = 1.6;
+        var dotRadius = 1.6 * clamped;
+        var pad = (int)Math.Ceiling(dotRadius) + 1;
         var cx = FieldWidth / 2;
         var cy = FieldHeight / 2;
 
-        for (var gy = step / 2; gy < height; gy += step)
+        for (var gy = step / 2; gy < (int)FieldHeight; gy += step)
         {
-            for (var gx = step / 2; gx < width; gx += step)
+            for (var gx = step / 2; gx < (int)FieldWidth; gx += step)
             {
                 var dx = gx - cx;
                 var dy = cy - gy;
@@ -634,11 +647,18 @@ public static class ThemeEditor
                 var (r, g, b) = new Hsb(hue, sat, 0.96).Rgb();
                 var dotAlpha = Math.Clamp(0.28 + 0.55 * (dist / (radius * 1.1)), 0.25, 0.85);
 
-                for (var py = Math.Max(0, gy - 3); py <= Math.Min(height - 1, gy + 3); py++)
+                var sx = gx * clamped;
+                var sy = gy * clamped;
+                var minY = Math.Max(0, (int)Math.Floor(sy) - pad);
+                var maxY = Math.Min(height - 1, (int)Math.Ceiling(sy) + pad);
+                var minX = Math.Max(0, (int)Math.Floor(sx) - pad);
+                var maxX = Math.Min(width - 1, (int)Math.Ceiling(sx) + pad);
+
+                for (var py = minY; py <= maxY; py++)
                 {
-                    for (var px = Math.Max(0, gx - 3); px <= Math.Min(width - 1, gx + 3); px++)
+                    for (var px = minX; px <= maxX; px++)
                     {
-                        var dd = Math.Sqrt((px - gx) * (px - gx) + (py - gy) * (py - gy));
+                        var dd = Math.Sqrt((px + 0.5 - sx) * (px + 0.5 - sx) + (py + 0.5 - sy) * (py + 0.5 - sy));
                         var cov = Math.Clamp(dotRadius + 0.5 - dd, 0, 1) * dotAlpha;
                         if (cov <= 0) continue;
                         var idx = (py * width + px) * 4;
@@ -651,9 +671,10 @@ public static class ThemeEditor
             }
         }
 
-        cachedMatrix = new WriteableBitmap(width, height);
-        using (var stream = cachedMatrix.PixelBuffer.AsStream()) stream.Write(pixels, 0, pixels.Length);
-        cachedMatrix.Invalidate();
-        return cachedMatrix;
+        var bitmap = new WriteableBitmap(width, height);
+        using (var stream = bitmap.PixelBuffer.AsStream()) stream.Write(pixels, 0, pixels.Length);
+        bitmap.Invalidate();
+        CachedMatrices[key] = bitmap;
+        return bitmap;
     }
 }
