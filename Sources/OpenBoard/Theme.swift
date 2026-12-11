@@ -256,14 +256,13 @@ struct FlowLayout: Layout {
 }
 
 extension View {
-    /// Liquid Glass on macOS 26 and later; the regular material on macOS 15.
-    @ViewBuilder
-    func liquidGlass(in shape: some Shape, interactive: Bool = false, tint: Color? = nil) -> some View {
-        if #available(macOS 26, *) {
-            glassEffect(Glass.regular.tint(tint).interactive(interactive), in: shape)
-        } else {
-            background(.regularMaterial, in: shape)
-        }
+    /// Liquid Glass on macOS 26 and later (the regular material on macOS 15), or solid when Settings >
+    /// Appearance > Interface style says so. `style` overrides the setting: board cards pass their own.
+    func liquidGlass(
+        in shape: some InsettableShape, interactive: Bool = false, tint: Color? = nil,
+        isPressed: Bool = false, style: SurfaceStyle? = nil
+    ) -> some View {
+        modifier(GlassSurface(shape: shape, isInteractive: interactive, tint: tint, isPressed: isPressed, style: style))
     }
 
     /// A Liquid Glass capsule button on macOS 26 and later (`GlassCapsuleButtonStyle`), bordered before.
@@ -291,6 +290,38 @@ extension View {
                 .buttonStyle(.bordered)
                 .menuIndicator(.hidden)
                 .fixedSize()
+        }
+    }
+}
+
+/// What `liquidGlass` puts behind a view: Liquid Glass, or solid like a solid board card (`CardSurface`):
+/// the control background and a hairline around it, a little darker while pressed.
+private struct GlassSurface<S: InsettableShape>: ViewModifier {
+    let shape: S
+    let isInteractive: Bool
+    let tint: Color?
+    let isPressed: Bool
+    /// `nil` follows Settings > Appearance > Interface style.
+    let style: SurfaceStyle?
+    @AppStorage(SettingKey.interfaceStyle) private var interfaceStyle: SurfaceStyle = .glass
+
+    func body(content: Content) -> some View {
+        switch style ?? interfaceStyle {
+        case .glass:
+            if #available(macOS 26, *) {
+                content.glassEffect(Glass.regular.tint(tint).interactive(isInteractive), in: shape)
+            } else {
+                content.background(.regularMaterial, in: shape)
+            }
+        case .solid:
+            // The hairline is the rim of a second fill, not a stroke: a cached window image
+            // (`tools/snap.sh`) draws a stroked capsule's curves fainter than its straight runs.
+            content
+                .background(shape.inset(by: 1).fill(Color(nsColor: .controlBackgroundColor)))
+                .background(shape.fill(.separator))
+                .overlay {
+                    if isPressed { shape.fill(Color.primary.opacity(0.08)) }
+                }
         }
     }
 }
@@ -325,7 +356,7 @@ struct GlassCapsule<Label: View>: View {
             // A circle is exactly as wide as it is tall, whatever the label measures.
             .frame(width: isCircle ? height : nil, height: isCircle ? height : nil)
             .contentShape(Capsule())
-            .liquidGlass(in: Capsule(), interactive: true)
+            .liquidGlass(in: Capsule(), interactive: true, isPressed: isPressed)
             .opacity(isEnabled ? 1 : 0.45)
             .scaleEffect(isPressed ? 0.97 : 1)
     }
