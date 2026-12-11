@@ -5,6 +5,8 @@ import OpenBoardCore
 
 /// With `APP_SNAPSHOT=<folder>`, photographs every page in light and dark mode, then quits.
 enum SnapshotRunner {
+    /// Checks that found a problem. A run with any exits with status 1, so `tools/snap.sh` fails.
+    private static var failures = 0
     static func runIfRequested(model: AppModel) async {
         guard let folder = ProcessInfo.processInfo.environment["APP_SNAPSHOT"] else { return }
         guard let store = ProcessInfo.processInfo.environment["APP_STORE"], Launch.isTemporary(store) else {
@@ -84,6 +86,7 @@ enum SnapshotRunner {
         await checkReturnCreates(model: model, window: window)
         await captureLivePreview(model: model, window: window, output: output)
         await checkOpenInSheet(model: model, window: window, output: output)
+        await checkSavedLongNotes(model: model, window: window)
 
         if let project = model.projects.first {
             model.destination = .project(project.id)
@@ -120,7 +123,7 @@ enum SnapshotRunner {
             log("SNAPSHOT no settings window")
         }
         log("SNAPSHOT done \(output.path)")
-        exit(0)
+        exit(failures == 0 ? 0 : 1)
     }
 
     /// Settings > Appearance > Interface style: the pages drawn Solid, which must leave no Liquid Glass
@@ -320,6 +323,7 @@ enum SnapshotRunner {
             try? await Task.sleep(for: .milliseconds(500))
             capture(sheet, to: output.appending(path: "edit-work-item-\(mode).png"))
         }
+        await checkLongNotesFit(sheet: sheet, output: output)
         NSApp.appearance = NSAppearance(named: .aqua)
         func key(_ characters: String, code: UInt16 = 0) {
             for type in [NSEvent.EventType.keyDown, .keyUp] {
@@ -339,6 +343,137 @@ enum SnapshotRunner {
         log("EDIT ⌘O, typed, Return -> title '\(saved)', sheet open \(window.attachedSheet != nil)")
         model.selectedTaskID = nil
         try? await Task.sleep(for: .milliseconds(400))
+    }
+
+    /// Notes longer than the sheet's notes box scroll inside it instead of drawing over the title and
+    /// the property buttons (#44). Injects 60 lines into the open sheet, logs a `NOTESFIT` line, and
+    /// saves `edit-work-item-long-light/dark.png`; the notes are put back before the sheet is saved.
+    private static func checkLongNotesFit(sheet: NSWindow, output: URL) async {
+        guard let notes = notesEditor(in: sheet) else {
+            fail("NOTESFIT no notes editor")
+            return
+        }
+        let original = notes.string
+        notes.string = longNotes
+        notes.didChangeText()
+        try? await Task.sleep(for: .milliseconds(700))
+        for (mode, appearance) in modes {
+            NSApp.appearance = NSAppearance(named: appearance)
+            try? await Task.sleep(for: .milliseconds(500))
+            capture(sheet, to: output.appending(path: "edit-work-item-long-\(mode).png"))
+        }
+        verifyNotesBox(in: sheet, step: "injects 60 lines")
+        notes.string = original
+        notes.didChangeText()
+        try? await Task.sleep(for: .milliseconds(400))
+    }
+
+    /// The steps in #44: a work item that already has long notes, opened in the sheet. Then typing at
+    /// the end keeps the caret in view, a click in the middle doesn't move the scroll, and deleting the
+    /// notes shrinks the box to its text again. Logs `NOTESFIT` lines; the notes are put back.
+    private static func checkSavedLongNotes(model: AppModel, window: NSWindow) async {
+        guard let project = model.projects.first, let task = model.tasks(forProject: project.id).first else { return }
+        model.destination = .project(project.id)
+        var long = task
+        long.notes = longNotes
+        model.save(long)
+        try? await Task.sleep(for: .milliseconds(300))
+        model.openInSheet(model.tasks.first { $0.id == task.id } ?? long)
+        try? await Task.sleep(for: .milliseconds(900))
+        guard let sheet = window.attachedSheet, let notes = notesEditor(in: sheet), let box = notes.enclosingScrollView else {
+            fail("NOTESFIT saved long notes -> no sheet")
+            return
+        }
+        verifyNotesBox(in: sheet, step: "opens saved long notes")
+
+        sheet.makeFirstResponder(notes)
+        notes.setSelectedRange(NSRange(location: (notes.string as NSString).length, length: 0))
+        notes.scrollRangeToVisible(notes.selectedRange())
+        notes.insertText("!", replacementRange: notes.selectedRange())
+        for _ in 0..<3 { notes.insertNewline(nil) }
+        try? await Task.sleep(for: .milliseconds(400))
+        let caretShows = box.documentVisibleRect.intersects(caretRect(notes))
+        check(caretShows, "NOTESFIT typing on the last line -> caret in view \(caretShows)")
+
+        notes.scroll(NSPoint(x: 0, y: notes.frame.height / 2))
+        try? await Task.sleep(for: .milliseconds(200))
+        let origin = box.contentView.bounds.origin
+        let visible = box.documentVisibleRect
+        if let layout = notes.layoutManager, let container = notes.textContainer {
+            let glyph = layout.glyphIndex(for: NSPoint(x: 4, y: visible.midY - notes.textContainerOrigin.y), in: container)
+            notes.setSelectedRange(NSRange(location: layout.characterIndexForGlyph(at: glyph), length: 0))
+        }
+        try? await Task.sleep(for: .milliseconds(300))
+        let still = box.contentView.bounds.origin == origin
+        check(still, "NOTESFIT click in the middle while scrolled -> scroll kept \(still)")
+
+        notes.string = (1...4).map { "Line \($0)" }.joined(separator: "\n")
+        notes.didChangeText()
+        try? await Task.sleep(for: .milliseconds(400))
+        let short = box.frame.height
+        notes.string = ""
+        notes.didChangeText()
+        try? await Task.sleep(for: .milliseconds(400))
+        let empty = box.frame.height
+        let shrinks = short < 460 && empty < short && notes.string.isEmpty
+        check(shrinks, "NOTESFIT delete down -> 4 lines \(Int(short)) tall, empty \(Int(empty)) tall with the placeholder")
+
+        model.taskDraft = nil
+        try? await Task.sleep(for: .milliseconds(400))
+        model.save(task)
+        try? await Task.sleep(for: .milliseconds(300))
+    }
+
+    private static let longNotes = (1...60).map { "- Line \($0) of a long note" }.joined(separator: "\n")
+
+    private static func notesEditor(in sheet: NSWindow) -> MarkdownTextView? {
+        func editors(in view: NSView) -> [MarkdownTextView] {
+            (view as? MarkdownTextView).map { [$0] } ?? view.subviews.flatMap(editors(in:))
+        }
+        return sheet.contentView.flatMap { editors(in: $0).first }
+    }
+
+    /// The notes box is capped at 460, scrolls with a scroller, sits inside the sheet, keeps clear of
+    /// the title, and its text isn't wider than what the scroller leaves.
+    private static func verifyNotesBox(in sheet: NSWindow, step: String) {
+        guard let content = sheet.contentView, let notes = notesEditor(in: sheet), let box = notes.enclosingScrollView else {
+            fail("NOTESFIT \(step) -> no notes editor")
+            return
+        }
+        func views(in view: NSView) -> [NSView] { [view] + view.subviews.flatMap(views(in:)) }
+        let frame = box.convert(box.bounds, to: content)
+        let title = views(in: content).first { ($0 as? NSTextView).map { $0 !== notes && !$0.string.isEmpty } ?? false }
+        let titleFrame = title.map { $0.convert($0.bounds, to: content) } ?? .zero
+        let tall = Int(frame.height.rounded())
+        let clear = !frame.intersects(titleFrame)
+        let inside = content.bounds.contains(frame)
+        let scrolls = box.hasVerticalScroller && notes.frame.height > box.contentSize.height + 20
+        let fits = notes.frame.width <= box.contentSize.width + 0.5
+        check(tall == 460 && clear && inside && scrolls && fits, """
+            NOTESFIT \(step) -> notes box \(tall) tall, clear of the title \(clear), inside the sheet \(inside), \
+            scroller \(box.hasVerticalScroller), scrolls \(scrolls), text within the scroller \(fits) \
+            (\(box.scrollerStyle == .legacy ? "legacy" : "overlay") scrollers)
+            """)
+    }
+
+    private static func caretRect(_ view: NSTextView) -> NSRect {
+        guard let layout = view.layoutManager, let container = view.textContainer else { return .zero }
+        let location = view.selectedRange().location
+        var rect = location >= (view.string as NSString).length && !layout.extraLineFragmentRect.isEmpty
+            ? layout.extraLineFragmentRect
+            : layout.boundingRect(forGlyphRange: layout.glyphRange(forCharacterRange: NSRange(location: location, length: 1), actualCharacterRange: nil), in: container)
+        rect.origin.x += view.textContainerOrigin.x
+        rect.origin.y += view.textContainerOrigin.y
+        return rect
+    }
+
+    private static func check(_ passed: Bool, _ line: String) {
+        if passed { log(line) } else { fail(line) }
+    }
+
+    private static func fail(_ line: String) {
+        failures += 1
+        log("FAIL " + line)
     }
 
     /// Types a title into the New work item sheet and presses Return: the work item is created and
