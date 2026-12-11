@@ -39,7 +39,7 @@ public static class Ui
     public static Color AccentColor { get; set; } = Argb(0xFF, 0x00, 0x78, 0xD4);
     public static Brush Accent => Solid(AccentColor);
     public static Brush AccentText => Solid(IsDark ? Lighten(AccentColor, 0.45) : Darken(AccentColor, 0.2));
-    public static Brush OnAccent => Solid(IsDark ? Colors.Black : Colors.White);
+    public static Brush OnAccent => Solid(Colors.White);
     public static Brush Critical => Solid(IsDark ? Argb(0xFF, 0xFF, 0x99, 0xA4) : Argb(0xFF, 0xC4, 0x2B, 0x1C));
     public static Brush Success => Solid(IsDark ? Argb(0xFF, 0x6C, 0xCB, 0x5F) : Argb(0xFF, 0x0F, 0x7B, 0x0F));
     public static Brush Caution => Solid(IsDark ? Argb(0xFF, 0xFC, 0xE1, 0x00) : Argb(0xFF, 0x9D, 0x5D, 0x00));
@@ -212,14 +212,27 @@ public static class Ui
 
     public static Button Button(string text, Action click, bool accent = false, string? glyph = null)
     {
-        var label = Text(text, 14, accent ? FontWeights.SemiBold : null);
-        label.ClearValue(TextBlock.ForegroundProperty);
+        var label = Text(text, 14, accent ? FontWeights.SemiBold : null, accent ? OnAccent : null);
+        if (!accent) label.ClearValue(TextBlock.ForegroundProperty);
         var button = new Button
         {
-            Content = glyph is null ? label : Row(8, Icon(glyph, 14), label),
+            Content = glyph is null ? label : Row(8, Icon(glyph, 14, accent ? OnAccent : null), label),
             MinHeight = 32,
         };
-        if (accent) button.Style = (Style)Application.Current.Resources["AccentButtonStyle"];
+        if (accent)
+        {
+            button.Style = (Style)Application.Current.Resources["AccentButtonStyle"];
+            button.Foreground = OnAccent;
+            if (IsDark)
+            {
+                button.Resources["AccentButtonBackground"] = Accent;
+                button.Resources["AccentButtonBackgroundPointerOver"] = Solid(Lighten(AccentColor, 0.12));
+                button.Resources["AccentButtonBackgroundPressed"] = Solid(Darken(AccentColor, 0.12));
+                button.Resources["AccentButtonForeground"] = OnAccent;
+                button.Resources["AccentButtonForegroundPointerOver"] = OnAccent;
+                button.Resources["AccentButtonForegroundPressed"] = OnAccent;
+            }
+        }
         AutomationProperties.SetName(button, text);
         button.Click += (_, _) => click();
         return button;
