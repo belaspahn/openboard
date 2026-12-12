@@ -307,3 +307,28 @@ public sealed record SpaceTheme(string[] Stops, ThemeMode Mode, string Base, dou
         ? Intensity * (isDark ? 0.55 : 0.7) * 0.22
         : (0.25 + 0.55 * Intensity) * (isDark ? 0.8 : 1);
 }
+
+public static class McpCommand
+{
+    public static string Windows(string executablePath) =>
+        $"claude mcp add openboard -- \"{executablePath}\" mcp";
+
+    public static string WslPath(string windowsPath)
+    {
+        var normalized = windowsPath.Replace('\\', '/');
+        if (normalized.Length >= 2 && char.IsAsciiLetter(normalized[0]) && normalized[1] == ':')
+        {
+            var drive = char.ToLowerInvariant(normalized[0]);
+            var rest = normalized.Length > 2 ? normalized[2..].TrimStart('/') : "";
+            return rest.Length == 0 ? $"/mnt/{drive}" : $"/mnt/{drive}/{rest}";
+        }
+        return normalized;
+    }
+
+    public static string Wsl(string executablePath)
+    {
+        var path = WslPath(executablePath);
+        var formatted = path.Contains(' ') ? $"\"{path}\"" : path;
+        return $"claude mcp add openboard -- {formatted} mcp";
+    }
+}

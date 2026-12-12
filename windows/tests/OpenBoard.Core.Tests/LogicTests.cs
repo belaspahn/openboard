@@ -240,6 +240,24 @@ public class AppIconTests
         Assert.Equal(SettingKey.PageCornerRadius, multiWord[0].Id);
         Assert.Equal("Appearance › Page frame", multiWord[0].Location);
 
+        var mcp = SettingEntry.Matching("wsl");
+        Assert.Contains(mcp, entry => entry.Id == SettingEntry.CopyMcpCommand.Id);
+
         Assert.Equal(SettingEntry.All.Count, SettingEntry.All.Select(entry => entry.Id).Distinct().Count());
+    }
+
+    [Fact]
+    public void BuildsWindowsAndWslMcpCommands()
+    {
+        Assert.Equal("/mnt/c/Users/Omar/OpenBoard/bin/openboard.exe",
+            McpCommand.WslPath(@"C:\Users\Omar\OpenBoard\bin\openboard.exe"));
+        Assert.Equal("/mnt/d/tools/openboard.exe",
+            McpCommand.WslPath(@"D:\tools\openboard.exe"));
+        Assert.Equal("claude mcp add openboard -- \"C:\\Users\\Omar\\OpenBoard\\bin\\openboard.exe\" mcp",
+            McpCommand.Windows(@"C:\Users\Omar\OpenBoard\bin\openboard.exe"));
+        Assert.Equal("claude mcp add openboard -- /mnt/c/Users/Omar/OpenBoard/bin/openboard.exe mcp",
+            McpCommand.Wsl(@"C:\Users\Omar\OpenBoard\bin\openboard.exe"));
+        Assert.Equal("claude mcp add openboard -- \"/mnt/c/Program Files/OpenBoard/bin/openboard.exe\" mcp",
+            McpCommand.Wsl(@"C:\Program Files\OpenBoard\bin\openboard.exe"));
     }
 }

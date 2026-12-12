@@ -44,6 +44,9 @@ public sealed record SettingEntry(string Id, SettingsTab Pane, string Title, str
     public static readonly SettingEntry CommandPath = new(
         "commandPath", SettingsTab.General, "Add openboard to PATH", AgentsSection,
         Keywords: "cli command terminal mcp agent path");
+    public static readonly SettingEntry CopyMcpCommand = new(
+        "copyMcpCommand", SettingsTab.General, "Copy MCP command", AgentsSection,
+        Keywords: "claude code mcp server agent wsl windows clipboard connect");
 
     public static readonly SettingEntry Appearance = new(
         SettingKey.Appearance, SettingsTab.Appearance, "App theme",
@@ -132,7 +135,7 @@ public sealed record SettingEntry(string Id, SettingsTab Pane, string Title, str
         .Select(pane => new SettingEntry(PaneId(pane), pane, $"{pane} Settings", Keywords: "preferences"))
         .Concat(new[]
         {
-            LaunchPage, NewTaskPosition, ConfirmDeletes, CommandPath,
+            LaunchPage, NewTaskPosition, ConfirmDeletes, CommandPath, CopyMcpCommand,
             Appearance, Accent, Density, TintedOverlays, PageFrame, PageFrameWidth, PageCornerRadius, PageFrameInFullScreen,
             SidebarAutoHides, ThemeTint, SwipeBetweenProjects, SidebarShowsPlanning,
             CardStyle, ShowTaskId, ShowPriority, ShowLabels, ShowDueDate, ShowModule, ShowBacklogColumn, DoneWindow,
