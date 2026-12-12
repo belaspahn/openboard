@@ -39,6 +39,5 @@ let package = Package(
             ]
         ),
         .testTarget(name: "OpenBoardTests", dependencies: ["OpenBoard"]),
-        .testTarget(name: "CoreLinkTests", dependencies: ["OpenBoardCore"]),
     ]
 )
