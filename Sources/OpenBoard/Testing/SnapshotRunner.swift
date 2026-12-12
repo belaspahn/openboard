@@ -374,7 +374,7 @@ enum SnapshotRunner {
 
     /// The steps in #44: a work item that already has long notes, opened in the sheet. Then typing at
     /// the end keeps the caret in view, a click in the middle doesn't move the scroll, and deleting the
-    /// notes shrinks the box to its text again. Logs `NOTESFIT` lines; the notes are put back.
+    /// notes shrinks the box back to its minimum height. Logs `NOTESFIT` lines; the notes are put back.
     private static func checkSavedLongNotes(model: AppModel, window: NSWindow) async {
         guard let project = model.projects.first, let task = model.tasks(forProject: project.id).first else { return }
         model.destination = .project(project.id)
@@ -419,7 +419,9 @@ enum SnapshotRunner {
         notes.didChangeText()
         try? await Task.sleep(for: .milliseconds(400))
         let empty = box.frame.height
-        let shrinks = short < 460 && empty < short && notes.string.isEmpty
+        // The sheet passes minHeight 220, which the editor sizes itself to (a `.frame` around it
+        // would center the text), so deleting down shrinks the box to that floor, not below it.
+        let shrinks = short.rounded() == 220 && empty.rounded() == 220 && notes.string.isEmpty
         check(shrinks, "NOTESFIT delete down -> 4 lines \(Int(short)) tall, empty \(Int(empty)) tall with the placeholder")
 
         model.taskDraft = nil

@@ -174,10 +174,9 @@ struct TaskDetailView: View {
                         }
                         .frame(minHeight: 24)
                         // Live Preview: the line being edited shows its Markdown, the rest shows formatted.
-                        MarkdownEditor(text: $draft.notes, placeholder: "Add notes…") { isFocused in
+                        MarkdownEditor(text: $draft.notes, placeholder: "Add notes…", minHeight: 150, maxHeight: 360) { isFocused in
                             if !isFocused { saveText() }
                         }
-                        .frame(minHeight: 150)
                     }
                     .padding(12)
                 }
