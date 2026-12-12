@@ -581,7 +581,7 @@ pub(crate) fn validate_commit_metadata(id: Option<&str>, date: Option<&str>) -> 
                 || bytes[10] != b'T'
                 || bytes[13] != b':'
                 || bytes[16] != b':'
-                || ![b'+', b'-'].contains(&bytes[19])
+                || !b"+-".contains(&bytes[19])
                 || bytes[22] != b':'
                 || !date.is_ascii()
             {
