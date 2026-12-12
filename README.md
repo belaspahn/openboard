@@ -117,6 +117,20 @@ The archive includes the .NET and Windows App SDK runtimes; no separate redistri
 Settings › General › “Add openboard to PATH” makes it available in every terminal. Data lives in
 `%APPDATA%\OpenBoard\OpenBoard.sqlite`, in the same format as the Mac app's.
 
+### WSL
+
+From WSL, run the Windows `bin\openboard.exe` directly through WSL interop rather than installing
+the Linux `openboard` binary:
+
+```bash
+claude mcp add openboard -- /mnt/c/path/to/OpenBoard/bin/openboard.exe mcp
+```
+
+Installing the Linux binary inside WSL quietly uses its own store under `~/.local/share/OpenBoard/`,
+so edits never appear in the Windows app. Pointing the Linux binary at `/mnt/c/...` with `--store`
+is also unsafe because SQLite WAL mode is not safe across the WSL filesystem bridge. Running the
+Windows `.exe` from WSL avoids both issues and talks directly to the Windows app's store.
+
 ## Build from source
 
 Requirements: macOS 15 or later, the Xcode Command Line Tools (`xcode-select --install`), and
