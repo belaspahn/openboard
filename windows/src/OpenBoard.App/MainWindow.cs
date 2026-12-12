@@ -263,6 +263,21 @@ public sealed class MainWindow : Window
                 projectScrollSurface.IsHitTestVisible && ShiftIsDown()))
                 Sidebar.Pager.OnWheel(e, Root);
         }), true);
+        Root.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, e) =>
+        {
+            if (Model.OpenPresentation is not null || Model.IsDragging || presenter.IsOpen || projectView.IsFilterOpen) return;
+            var properties = e.GetCurrentPoint(Root).Properties;
+            if (properties.IsXButton1Pressed)
+            {
+                Sidebar.ShowAdjacent(-1);
+                e.Handled = true;
+            }
+            else if (properties.IsXButton2Pressed)
+            {
+                Sidebar.ShowAdjacent(1);
+                e.Handled = true;
+            }
+        }), true);
     }
 
     private static bool ShiftIsDown() =>
